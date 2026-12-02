@@ -1,8 +1,10 @@
-// The office drawn in 3D and seen from straight above, for the Frequent card's plan. The card
-// lays its spots, labels and air on top in the same coordinates: plan units, 1 unit = 5 cm, the
-// room 3 wide by 4 tall, roughly to scale (67.1 × 89.5). The furniture models are ported from NeonPlan 3D's built-in, procedural
-// low-poly furniture (Mastershort, MIT, vendor/neonplan3d.LICENSE): boxes, lofts and cylinders
-// in local metres (x across, z depth with the front at +z, y up), turned and moved into place.
+// The office drawn in 3D for the Frequent card's plan, seen from above like a doll's house: from
+// behind my desk, looking at the AC's wall, with the walls cut away toward the camera. The card
+// lays its spots, labels and air on top through `at` and `floor`, which turn plan units (1 unit =
+// 5 cm, the room 3 wide by 4 tall, roughly to scale: 67.1 × 89.5) into the picture's and back. The
+// furniture models are ported from NeonPlan 3D's built-in, procedural low-poly furniture
+// (Mastershort, MIT, vendor/neonplan3d.LICENSE): boxes, lofts and cylinders in local metres (x
+// across, z depth with the front at +z, y up), turned and moved into place.
 
 import * as THREE from "./vendor/three.module.min.js";
 
@@ -10,26 +12,34 @@ export const UNIT = 0.05;
 export const PLAN = [67.1, 89.5];
 const ROOM = PLAN.map((v) => v * UNIT);
 const WALL = 0.1;
+const WALL_H = 2.6;
+// The wall between the camera and the room is cut to this so the room shows over it; the side walls
+// slope up from it to full height at the far wall.
+const CUT_H = 0.3;
 
-// NeonPlan's neon palette.
+// Colours after NeonPlan's Homely look: wood, paint and fabric, dimmed for the evening.
 const C = {
-  body: 0x172238, bodyTop: 0x1d2b47, fabric: 0x1a2644, fabricTop: 0x22325a, cushion: 0x243661,
-  wood: 0x19233c, woodTop: 0x202d4b, white: 0x1d2946, whiteTop: 0x26375e, metal: 0x2a3a60, dark: 0x0b111f,
+  oak: 0xb8875a, oakTop: 0xcf9f6e, walnut: 0x5e3e2b, walnutTop: 0x6f4a33,
+  white: 0xd9d4ca, whiteTop: 0xefebe3, metal: 0x8b929b, dark: 0x22262c, screen: 0x0f1622,
+  duvet: 0x3f8a8c, duvetTop: 0x4fa3a3, paint: 0xd8cdbb, cap: 0x2b2f36,
 };
-const EDGE = 0x2a3b80;
-const EDGE_FAINT = 0x182350;
+// A chair's fabric, one colour per chair.
+const CHAIRS = { slate: [0x3c4656, 0x4a5568], mustard: [0xb9822f, 0xcf9842] };
+const EDGE = 0x120d09;
 const AC_Y = 2.05;
 const CEILING_Y = 2.6;
-// A ceiling light's face while it is off.
-const FITTING = 0x3a424e;
 // An active spot's furniture: tinted toward the air's colour and lit from within.
 const COOL = 0x7cc7ff;
+
+// The camera, tilted down toward the room's middle from the side `yaw` turns to: 0 is from the AC's
+// wall, 180 from my desk's.
+const VIEW = { yaw: 180, elevation: 56, fov: 30, distance: 10 };
 
 const materials = new Map();
 const material = (color, glow = 0) => {
   const key = `${color}|${glow}`;
   if (!materials.has(key)) {
-    materials.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05, emissive: glow ? color : 0, emissiveIntensity: glow }));
+    materials.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0.05, emissive: glow ? color : 0, emissiveIntensity: glow }));
   }
   return materials.get(key);
 };
@@ -37,16 +47,16 @@ const glowing = new Map();
 const glowMaterial = (m) => {
   if (!glowing.has(m)) {
     const g = m.clone();
-    g.color.lerp(new THREE.Color(COOL), 0.18);
+    g.color.lerp(new THREE.Color(COOL), 0.25);
     g.emissive.set(COOL);
-    g.emissiveIntensity = 0.1;
+    g.emissiveIntensity = 0.12;
     glowing.set(m, g);
   }
   return glowing.get(m);
 };
 const lines = new Map();
 const lineMaterial = (color) => {
-  if (!lines.has(color)) lines.set(color, new THREE.LineBasicMaterial({ color }));
+  if (!lines.has(color)) lines.set(color, new THREE.LineBasicMaterial({ color, transparent: color !== COOL, opacity: color === COOL ? 1 : 0.35 }));
   return lines.get(color);
 };
 
@@ -73,7 +83,19 @@ class Builder {
     this.add(g, side, top, edges);
   }
 
-  // NeonPlan rounds a pad's corners; from above a box reads the same.
+  /** A box whose top slopes along z, from height t0 at z0 to t1 at z1. */
+  wedge(x0, x1, y0, t0, t1, z0, z1, side, top = side, edges = null) {
+    if (Math.max(t0, t1) - y0 < 1e-4) return;
+    const g = new THREE.BoxGeometry(x1 - x0, 1, z1 - z0).translate((x0 + x1) / 2, 0.5, (z0 + z1) / 2);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      pos.setY(i, pos.getY(i) > 0.5 ? Math.max(y0, t0 + ((t1 - t0) * (pos.getZ(i) - z0)) / (z1 - z0)) : y0);
+    }
+    g.computeVertexNormals();
+    this.add(g, side, top, edges);
+  }
+
+  // NeonPlan rounds a pad's corners; at this size a box reads the same.
   pad(x0, x1, y0, y1, z0, z1, side, top = side, _r = 0, edges = null) {
     this.box(x0, x1, y0, y1, z0, z1, side, top, edges);
   }
@@ -125,16 +147,16 @@ const MODELS = {
     const x0 = -w / 2;
     const x1 = w / 2;
     const frame = Math.min(0.32, h * 0.36);
-    legs(b, w, d, 0.08, 0.06, 0.03, C.wood, true);
-    b.box(x0, x1, 0.08, frame, z0 + 0.06, z1, C.wood, C.woodTop, EDGE);
+    legs(b, w, d, 0.08, 0.06, 0.03, C.walnut, true);
+    b.box(x0, x1, 0.08, frame, z0 + 0.06, z1, C.walnut, C.walnutTop, EDGE);
     b.pad(x0 + 0.03, x1 - 0.03, frame, frame + 0.2, z0 + 0.08, z1 - 0.03, C.white, C.whiteTop, 0.03);
-    b.box(x0, x1, 0.08, h - 0.05, z0, z0 + 0.07, C.wood, C.woodTop, EDGE);
-    b.box(x0, x1, h - 0.05, h, z0, z0 + 0.09, C.wood, C.woodTop, EDGE_FAINT);
+    b.box(x0, x1, 0.08, h - 0.05, z0, z0 + 0.07, C.walnut, C.walnutTop, EDGE);
+    b.box(x0, x1, h - 0.05, h, z0, z0 + 0.09, C.walnut, C.walnutTop, EDGE);
     // duvet over the lower two thirds with a folded-back edge, puffy pillows at the head
     const top = frame + 0.2;
     const fold = z0 + (d - 0.1) * 0.36;
-    b.pad(x0 + 0.01, x1 - 0.01, top - 0.1, top + 0.05, fold, z1 - 0.01, C.cushion, C.fabricTop, 0.025, EDGE_FAINT);
-    b.lyingCyl("x", 0, fold + 0.05, top - 0.02, top + 0.09, w - 0.02, 0.1, C.cushion, C.fabricTop, 8);
+    b.pad(x0 + 0.01, x1 - 0.01, top - 0.1, top + 0.05, fold, z1 - 0.01, C.duvet, C.duvetTop, 0.025, EDGE);
+    b.lyingCyl("x", 0, fold + 0.05, top - 0.02, top + 0.09, w - 0.02, 0.1, C.whiteTop, C.whiteTop, 8);
     const pillows = w > 1.2 ? 2 : 1;
     const pw = (w - 0.2) / pillows;
     for (let i = 0; i < pillows; i++) {
@@ -143,31 +165,33 @@ const MODELS = {
       const pd = Math.min(0.42, d * 0.2);
       const k = 0.1;
       b.loft([px + 0.03 + k, px + pw - 0.03 - k, pz + k * 0.5, pz + pd - k * 0.5], [px + 0.03, px + pw - 0.03, pz, pz + pd], top, top + 0.06, C.whiteTop);
-      b.loft([px + 0.03, px + pw - 0.03, pz, pz + pd], [px + 0.03 + k, px + pw - 0.03 - k, pz + k * 0.5, pz + pd - k * 0.5], top + 0.06, top + 0.12, C.whiteTop, C.whiteTop, EDGE_FAINT);
+      b.loft([px + 0.03, px + pw - 0.03, pz, pz + pd], [px + 0.03 + k, px + pw - 0.03 - k, pz + k * 0.5, pz + pd - k * 0.5], top + 0.06, top + 0.12, C.whiteTop, C.whiteTop, EDGE);
     }
   },
 
   desk(b, w, d, h) {
     const x0 = -w / 2;
     const x1 = w / 2;
-    b.box(x0, x1, h - 0.035, h, -d / 2, d / 2, C.wood, C.woodTop, EDGE);
+    b.box(x0, x1, h - 0.035, h, -d / 2, d / 2, C.oak, C.oakTop, EDGE);
     b.box(x0, x0 + 0.03, 0, h - 0.035, -d / 2 + 0.03, d / 2 - 0.03, C.metal);
     const dw = Math.min(0.42, w * 0.32);
-    b.box(x1 - dw, x1, 0, h - 0.035, -d / 2 + 0.03, d / 2 - 0.02, C.body, C.bodyTop, EDGE);
-    // screen
+    b.box(x1 - dw, x1, 0, h - 0.035, -d / 2 + 0.03, d / 2 - 0.02, C.white, C.whiteTop, EDGE);
+    // screen, its face faintly lit
     b.box(-0.3, 0.3, h + 0.08, h + 0.42, -d / 2 + 0.08, -d / 2 + 0.11, C.dark, C.dark, EDGE);
+    b.box(-0.28, 0.28, h + 0.1, h + 0.4, -d / 2 + 0.11, -d / 2 + 0.112, C.screen);
     b.box(-0.03, 0.03, h, h + 0.1, -d / 2 + 0.09, -d / 2 + 0.13, C.metal);
   },
 
-  office_chair(b, w, d, h) {
+  office_chair(b, w, d, h, fabric = "slate") {
+    const [cloth, clothTop] = CHAIRS[fabric];
     const r = Math.min(w, d) / 2;
     // five-star base as two crossed bars and a hub, gas lift, seat and back
-    b.box(-r, r, 0.04, 0.08, -0.03, 0.03, C.metal);
-    b.box(-0.03, 0.03, 0.04, 0.08, -r, r, C.metal);
+    b.box(-r, r, 0.04, 0.08, -0.03, 0.03, C.dark);
+    b.box(-0.03, 0.03, 0.04, 0.08, -r, r, C.dark);
     b.cyl(0, 0, 0.06, 0.02, 0.1, C.dark, C.dark, 8);
     b.cyl(0, 0, 0.025, 0.1, 0.44, C.metal, C.metal, 6);
-    b.box(-r * 0.75, r * 0.75, 0.44, 0.52, -r * 0.7, r * 0.75, C.fabric, C.cushion, EDGE);
-    b.box(-r * 0.7, r * 0.7, 0.58, h, -r * 0.78, -r * 0.62, C.fabric, C.fabricTop, EDGE);
+    b.box(-r * 0.75, r * 0.75, 0.44, 0.52, -r * 0.7, r * 0.75, cloth, clothTop, EDGE);
+    b.box(-r * 0.7, r * 0.7, 0.58, h, -r * 0.78, -r * 0.62, cloth, clothTop, EDGE);
     b.box(-0.03, 0.03, 0.5, 0.62, -r * 0.72, -r * 0.62, C.metal);
   },
 
@@ -179,14 +203,14 @@ const MODELS = {
   },
 };
 
-// The room's furniture: type, centre (plan units), size in metres [w, d, h], turn in degrees, and
-// the spot it belongs to. Desks stand against the top and bottom walls, the bed against the right.
-// The bed's head is at its -z, so 90° puts the pillows at the right end.
+// The room's furniture: type, centre (plan units), size in metres [w, d, h], turn in degrees, the
+// spot it belongs to and, for a chair, its fabric. Desks stand against the top and bottom walls, the
+// bed against the right. The bed's head is at its -z, so 90° puts the pillows at the right end.
 export const FURNITURE = [
   { type: "desk", at: [17, 8.5], size: [1.5, 0.65, 0.75], rotation: 0, spot: "my_desk" },
-  { type: "office_chair", at: [17, 22], size: [0.6, 0.6, 1.05], rotation: 180, spot: "my_desk" },
+  { type: "office_chair", at: [17, 22], size: [0.6, 0.6, 1.05], rotation: 180, spot: "my_desk", fabric: "slate" },
   { type: "desk", at: [13.5, 81.5], size: [1.1, 0.6, 0.75], rotation: 180, spot: "wife_desk" },
-  { type: "office_chair", at: [13.5, 68.5], size: [0.6, 0.6, 1.05], rotation: 0, spot: "wife_desk" },
+  { type: "office_chair", at: [13.5, 68.5], size: [0.6, 0.6, 1.05], rotation: 0, spot: "wife_desk", fabric: "mustard" },
   { type: "bed", at: [43.1, 44.7], size: [1.3, 2.2, 0.9], rotation: 90, spot: "bed" },
   { type: "ac_unit", at: [33.5, 86.8], size: [0.9, 0.22, 0.3], rotation: 180, ac: true },
 ];
@@ -210,12 +234,55 @@ const halo = () => {
   }
   return haloTexture;
 };
-const haloMesh = (w, d, y) => new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(0, y, 0),
-  new THREE.MeshBasicMaterial({ map: halo(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+// A halo is light, not a thing: it takes no part in framing the room.
+const haloMesh = (w, d, y) => {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(0, y, 0),
+    new THREE.MeshBasicMaterial({ map: halo(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  mesh.userData.loose = true;
+  return mesh;
+};
+
+// Oak planks running across the room, each a slightly different shade, drawn once; the rows wrap
+// around so the boards tile without a seam.
+const PLANKS_M = 1.6;
+const planks = () => {
+  const size = 512;
+  const rows = 8;
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const g = c.getContext("2d");
+  let seed = 11;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let r = 0; r < rows; r++) {
+    const y = (r * size) / rows;
+    const h = size / rows;
+    const start = rand() * size;
+    for (let x = start; x < start + size;) {
+      const len = Math.min(170 + rand() * 230, start + size - x);
+      const shade = `hsl(${29 + rand() * 4}, ${24 + rand() * 6}%, ${33 + rand() * 5}%)`;
+      for (const at of [x, x - size]) {
+        g.fillStyle = shade;
+        g.fillRect(at, y, len, h);
+        g.fillStyle = "rgba(0,0,0,.3)";
+        g.fillRect(at, y, 1.5, h);
+      }
+      x += len;
+    }
+    g.fillStyle = "rgba(0,0,0,.35)";
+    g.fillRect(0, y, size, 1.5);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  t.repeat.set(ROOM[0] / PLANKS_M, ROOM[1] / PLANKS_M);
+  return t;
+};
 
 /**
  * The room on a canvas: build once, then `draw(width, look)` whenever the size or what it shows
  * changes. `look` = { acOn, spots: the spots being cooled, lights: { entity: [r, g, b] | null } }.
+ * The picture is `aspect` wide to 1 tall; `at` and `floor` place plan points on it.
  */
 export class Room3D {
   constructor() {
@@ -223,50 +290,60 @@ export class Room3D {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
     this.canvas = this.renderer.domElement;
     this.scene = new THREE.Scene();
     const [w, d] = ROOM;
-    // Straight down on the room, screen up = -z, so plan x/y map to world x/z.
-    this.camera = new THREE.OrthographicCamera(0, w, 0, -d, 0.1, 20);
-    this.camera.position.set(0, 10, 0);
-    this.camera.up.set(0, 0, -1);
-    this.camera.lookAt(0, 0, 0);
-    this.scene.add(new THREE.HemisphereLight(0xb8c6ff, 0x1a1e26, 2.2));
-    // Nearly overhead, so every piece throws a short shadow to the lower right.
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.position.set(w / 2 - 1.2, 8, d / 2 - 1.6);
+    const target = new THREE.Vector3(w / 2, 0.6, d / 2);
+    const [yaw, el] = [VIEW.yaw, VIEW.elevation].map((deg) => (deg * Math.PI) / 180);
+    this.camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 0.5, 40);
+    this.camera.position.copy(target).add(new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el)).multiplyScalar(VIEW.distance));
+    this.camera.lookAt(target);
+    this.scene.add(new THREE.HemisphereLight(0xfff1df, 0x2a2119, 1.5));
+    // High over the camera's left shoulder, so every piece throws a soft shadow away and to the right.
+    const sun = new THREE.DirectionalLight(0xffe6c7, 2.2);
+    sun.position.copy(this.camera.position).setY(7).add(new THREE.Vector3(-2.5, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
     sun.target.position.set(w / 2, 0, d / 2);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 15 });
+    Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 20 });
     sun.shadow.radius = 4;
+    sun.shadow.bias = -0.0005;
     this.scene.add(sun, sun.target);
     this.build();
+    this.fit();
   }
 
   build() {
     const [w, d] = ROOM;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(w / 2, 0, d / 2), material(0x14181f));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(w / 2, 0, d / 2),
+      new THREE.MeshStandardMaterial({ map: planks(), roughness: 0.75, metalness: 0 }));
     floor.receiveShadow = true;
     this.scene.add(floor);
-    // Walls, with the door's gap on the right wall from 6 to 18 units. From above only their tops
-    // show, so they stay low and throw no long shadows.
-    const wall = (x0, x1, z0, z1) => new Builder(this.scene).box(x0, x1, 0, 0.25, z0, z1, 0x2c323b, 0x3a414b);
+    // Walls in paint with dark cut tops, the door's gap on the right wall from 6 to 18 units under
+    // a lintel. The wall nearest the camera stays low and the side walls slope up from it, so the
+    // room shows over them.
+    const b = new Builder(this.scene);
+    const near = this.camera.position.z > d / 2 ? d : 0;
+    const top = (z) => CUT_H + ((WALL_H - CUT_H) * Math.abs(z - near)) / d;
+    const wall = (x0, x1, z0, z1, y0 = 0) => b.wedge(x0, x1, y0, top(z0), top(z1), z0, z1, C.paint, C.cap, EDGE);
     const door = [6 * UNIT, 18 * UNIT];
-    wall(0, w, 0, WALL);
-    wall(0, w, d - WALL, d);
+    const doorH = 2.05;
+    const [front, back] = near === 0 ? [[0, WALL], [d - WALL, d]] : [[d - WALL, d], [0, WALL]];
+    b.box(WALL, w - WALL, 0, CUT_H, ...front, C.paint, C.cap, EDGE);
+    b.box(WALL, w - WALL, 0, WALL_H, ...back, C.paint, C.cap, EDGE);
     wall(0, WALL, 0, d);
     wall(w - WALL, w, 0, door[0]);
+    wall(w - WALL, w, door[0], door[1], doorH);
     wall(w - WALL, w, door[1], d);
-    // the door leaf, open into the room
-    new Builder(this.scene).box(w - WALL - (door[1] - door[0]), w - WALL, 0, 0.2, door[0], door[0] + 0.04, 0x232a33, 0x2f3742);
     this.acGlow = [];
     // Each spot's meshes and edges with their own materials, to swap for the glowing ones, and the
     // pool of light under it.
     this.spots = {};
     for (const f of FURNITURE) {
       const group = new THREE.Group();
-      MODELS[f.type](new Builder(group), ...f.size);
+      MODELS[f.type](new Builder(group), ...f.size, f.fabric);
       if (f.spot) {
         const spot = (this.spots[f.spot] ??= { parts: [], halos: [] });
         group.traverse((o) => o.material && spot.parts.push([o, o.material]));
@@ -280,35 +357,68 @@ export class Room3D {
       group.position.set(f.at[0] * UNIT, 0, f.at[1] * UNIT);
       if (f.ac) {
         // its front strip glows while the AC runs
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(f.size[0] - 0.08, 0.02, 0.03).translate(0, AC_Y + f.size[2] + 0.01, f.size[1] / 2 - 0.03), material(0x7cc7ff, 1));
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(f.size[0] - 0.08, 0.02, 0.03).translate(0, AC_Y + f.size[2] + 0.01, f.size[1] / 2 - 0.03), material(COOL, 1));
         group.add(strip);
         this.acGlow.push(strip);
       }
       this.scene.add(group);
     }
-    // A flat round fitting on the ceiling; when on, its face, a halo around it and a lamp under it
-    // take the light's colour.
+    // The ceiling is cut away with the walls, and a fitting left floating at its height would show
+    // far from where it hangs, so a light is only its light: a lamp under the ceiling and a pool of
+    // its colour on the floor below. The card marks where it hangs.
     this.lights = {};
     for (const [entity, [x, z]] of Object.entries(CEILING_LIGHTS)) {
-      const group = new THREE.Group();
-      group.position.set(x * UNIT, 0, z * UNIT);
-      const b = new Builder(group);
-      b.cyl(0, 0, 0.2, CEILING_Y - 0.04, CEILING_Y, 0x2a313b, 0x2a313b, 32);
-      // A fitting on the ceiling throws no shadow worth drawing from straight above.
-      group.traverse((o) => (o.castShadow = false));
-      const face = new THREE.Mesh(new THREE.CircleGeometry(0.16, 32).rotateX(-Math.PI / 2).translate(0, CEILING_Y + 0.001, 0),
-        new THREE.MeshBasicMaterial({ color: FITTING }));
-      const glow = haloMesh(1.6, 1.6, CEILING_Y - 0.05);
-      const lamp = new THREE.PointLight(0xffffff, 0, 4, 1.6);
-      lamp.position.set(0, CEILING_Y - 0.3, 0);
-      group.add(face, glow, lamp);
-      this.scene.add(group);
-      this.lights[entity] = { face, glow, lamp };
+      const pool = haloMesh(2.4, 2.4, 0.015);
+      pool.position.set(x * UNIT, 0, z * UNIT);
+      pool.material.opacity = 0.5;
+      const lamp = new THREE.PointLight(0xffffff, 0, 6, 1.2);
+      lamp.position.set(x * UNIT, CEILING_Y - 0.3, z * UNIT);
+      this.scene.add(pool, lamp);
+      this.lights[entity] = { pool, lamp };
     }
   }
 
+  // Frames the room tightly: every solid part's vertices are measured on a square view (a cut wall's
+  // bounding box would reach full height), and the picture is the part of it they cover.
+  fit() {
+    const cam = this.camera;
+    this.scene.updateMatrixWorld(true);
+    // Not in the scene, so nothing else updates it before the first render.
+    cam.updateMatrixWorld();
+    cam.updateProjectionMatrix();
+    const p = new THREE.Vector3();
+    let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+    this.scene.traverse((o) => {
+      if (!o.isMesh || o.userData.loose) return;
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).project(cam);
+        [x0, x1, y0, y1] = [Math.min(x0, p.x), Math.max(x1, p.x), Math.min(y0, p.y), Math.max(y1, p.y)];
+      }
+    });
+    const pad = 0.03 * (x1 - x0);
+    [x0, x1, y0, y1] = [x0 - pad, x1 + pad, y0 - pad, y1 + pad];
+    const full = 1000;
+    cam.setViewOffset(full, full, ((x0 + 1) / 2) * full, ((1 - y1) / 2) * full, ((x1 - x0) / 2) * full, ((y1 - y0) / 2) * full);
+    this.aspect = (x1 - x0) / (y1 - y0);
+  }
+
+  /** Where plan point [x, y] at `height` metres falls on the picture, as [x, y] with its width 67.1. */
+  at([x, y], height = 0) {
+    const p = new THREE.Vector3(x * UNIT, height, y * UNIT).project(this.camera);
+    return [((p.x + 1) / 2) * PLAN[0], ((1 - p.y) / 2) * (PLAN[0] / this.aspect)];
+  }
+
+  /** The plan point at `height` metres that shows at picture point [x, y]: `at`, undone. */
+  floor([x, y], height = 0) {
+    const cam = this.camera;
+    const ray = new THREE.Vector3((x / PLAN[0]) * 2 - 1, 1 - (y / (PLAN[0] / this.aspect)) * 2, 0.5).unproject(cam).sub(cam.position);
+    const p = cam.position.clone().addScaledVector(ray, (height - cam.position.y) / ray.y);
+    return [p.x / UNIT, p.z / UNIT];
+  }
+
   draw(width, { acOn, spots = [], lights = {} }) {
-    const height = Math.round((width * ROOM[1]) / ROOM[0]);
+    const height = Math.round(width / this.aspect);
     this.renderer.setPixelRatio(window.devicePixelRatio || 1);
     this.renderer.setSize(width, height, false);
     for (const g of this.acGlow) g.visible = acOn;
@@ -320,17 +430,14 @@ export class Room3D {
       }
       for (const h of spot.halos) h.visible = on;
     }
-    for (const [entity, { face, glow, lamp }] of Object.entries(this.lights)) {
+    for (const [entity, { pool, lamp }] of Object.entries(this.lights)) {
       const rgb = lights[entity];
-      glow.visible = !!rgb;
-      lamp.intensity = rgb ? 6 : 0;
+      pool.visible = !!rgb;
+      lamp.intensity = rgb ? 5 : 0;
       if (rgb) {
         const color = new THREE.Color().setRGB(...rgb.map((v) => v / 255), THREE.SRGBColorSpace);
-        face.material.color.copy(color);
-        glow.material.color.copy(color);
+        pool.material.color.copy(color);
         lamp.color.copy(color);
-      } else {
-        face.material.color.set(FITTING);
       }
     }
     this.renderer.render(this.scene, this.camera);

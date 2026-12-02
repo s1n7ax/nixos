@@ -16,16 +16,27 @@ const LIGHTS = [
   { entity: "light.b_office_nidu", name: "Nidu" },
 ];
 // The room in plan units (5 cm), as room-3d.js draws it, and the spots' tap areas around their
-// furniture.
+// furniture, which stands up to SPOT_H metres.
 const PLAN = [67.1, 89.5];
+const SPOT_H = 1.1;
 const SPOTS = {
   my_desk: { name: "My desk", rect: [2, 2, 31, 26] },
   bed: { name: "Bed", rect: [20, 30.5, 45, 28.5] },
   wife_desk: { name: "Wife's desk", rect: [2, 62.5, 31.5, 25] },
 };
-// Ceiling lights, where room-3d.js hangs them.
+// Ceiling lights, where room-3d.js hangs them; they are marked on the floor under them.
 const LIGHT_AT = { "light.b_office_srinesh": [33.5, 12], "light.b_office_nidu": [33.5, 77.5] };
 const AC_AT = [33.5, 84.9];
+const AC_RECT = [24.5, 84, 18, 5];
+// Heights in metres, as room-3d.js builds them: the AC's outlet and box, and where the air lands,
+// about as high as someone sitting or lying.
+const AC_Y = 2.1;
+const AC_TOP = 2.35;
+const LAND_Y = 0.6;
+// The plan straight from above, as it is drawn until the 3D room is ready, or without WebGL. The
+// room's own view has the same shape: `at` places a plan point at a height on the picture, and
+// `floor` finds the plan point at a height under a picture point.
+const FLAT = { aspect: PLAN[0] / PLAN[1], at: (p) => p, floor: (p) => p };
 // Where the air lands for a louver position, fanning out from the AC: up/down picks how far it
 // throws (1 reaching the far wall … 5 the lowest, which still lands on the bed, not under the AC),
 // left/right how far it bends (5 far left … 1 far right, as the louver icons draw it). Each step
@@ -48,10 +59,44 @@ const nearest = ([x, y]) => AIMS.reduce((best, aim) => {
   const dist = (a) => Math.hypot(landing(...a)[0] - x, landing(...a)[1] - y);
   return dist(aim) < dist(best) ? aim : best;
 });
-const curve = ([x, y]) => {
+const fixed = (p) => p.map((n) => n.toFixed(2)).join(" ");
+// The air's way from the AC to where it lands, as `view` shows it: bending out to the side it is
+// aimed and staying up before it falls onto the spot. Always 16 steps, so a sweep can morph it.
+const curve = (view, [x, y]) => {
   const [ax, ay] = AC_AT;
-  return `M${ax} ${ay} Q ${(ax + x) / 2 + (x < ax ? 8 : -8)} ${(ay + y) / 2} ${x} ${y}`;
+  const [cx, cy] = [(ax + x) / 2 + (x < ax ? 8 : -8), (ay + y) / 2];
+  const steps = Array.from({ length: 17 }, (_, i) => {
+    const t = i / 16;
+    const u = 1 - t;
+    return view.at([u * u * ax + 2 * u * t * cx + t * t * x, u * u * ay + 2 * u * t * cy + t * t * y], (1 - t * t) * AC_Y + t * t * LAND_Y);
+  });
+  return `M${steps.map(fixed).join(" L")}`;
 };
+// The landing ring, a circle on the plan, as `view` shows it.
+const ring = (view, [x, y]) => {
+  const r = reach([x, y]);
+  const across = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) / 2;
+  const [cx, cy] = view.at([x, y], LAND_Y);
+  return { cx, cy, rx: across(view.at([x - r, y], LAND_Y), view.at([x + r, y], LAND_Y)), ry: across(view.at([x, y - r], LAND_Y), view.at([x, y + r], LAND_Y)) };
+};
+// The outline around points on the picture, for a tap area that covers a piece however it is seen.
+const hull = (points) => {
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list) => {
+    const h = [];
+    for (const p of list) {
+      while (h.length > 1 && cross(h.at(-2), h.at(-1), p) <= 0) h.pop();
+      h.push(p);
+    }
+    return h.slice(0, -1);
+  };
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  return [...half(sorted), ...half(sorted.reverse())];
+};
+// A box standing on the plan's `rect` = [x, y, w, h] from y0 to y1 metres, as `view` shows it.
+const outline = (view, [x, y, w, h], y0, y1) => hull([[x, y], [x + w, y], [x + w, y + h], [x, y + h]].flatMap((p) => [view.at(p, y0), view.at(p, y1)]));
+const bounds = (pts) => [0, 1].map((i) => [Math.min(...pts.map((p) => p[i])), Math.max(...pts.map((p) => p[i]))]);
+const polygon = (pts) => `<polygon points="${pts.map((p) => p.map((n) => n.toFixed(2)).join(",")).join(" ")}"/>`;
 // The MirAIe AC's modes; the AC's own lists win when it reports them. "off" is not a fan speed.
 const FANS = ["low", "medium", "high", "auto"];
 // The AC's own swing on an axis, drawn as a sweeping arc: up/down seen from the side, left/right
@@ -70,9 +115,10 @@ const swingIcon = (axis) => {
 // A louver mode the plan knows: V/H 0–5.
 const known = (m) => /^[VH][0-5]$/.test(m);
 
+const BULB = "M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2M9 21a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1H9z";
 const ICON = {
   auto: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16m.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>`,
-  bulb: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2M9 21a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1H9z"/></svg>`,
+  bulb: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="${BULB}"/></svg>`,
   pump: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3.2s-6 6.6-6 10.8a6 6 0 0 0 12 0c0-4.2-6-10.8-6-10.8m0 15.3a4.5 4.5 0 0 1-4.5-4.5h2a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`,
   power: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M13 3h-2v10h2zm4.83 2.17-1.42 1.42A6.92 6.92 0 0 1 19 12a7 7 0 1 1-11.42-5.42L6.17 5.17A9 9 0 1 0 21 12a8.94 8.94 0 0 0-3.17-6.83"/></svg>`,
 };
@@ -117,14 +163,19 @@ class FrequentCard extends HTMLElement {
 
   connectedCallback() {
     this.resized.observe(this);
+    // The room's view moves everything on the plan, so it is drawn again on it.
     room3d().then((room) => {
       this.room3d = room;
-      this.drawRoom();
+      if (this._hass) this.render();
     }).catch((err) => console.warn("frequent-card: no 3D room", err));
   }
 
   disconnectedCallback() {
     this.resized.disconnect();
+  }
+
+  get view() {
+    return this.room3d ?? FLAT;
   }
 
   // A render replaces the plan's box, so the canvas moves into the new one; it keeps its picture,
@@ -237,16 +288,17 @@ class FrequentCard extends HTMLElement {
     drag.moved = true;
     drag.svg.classList.add("dragging");
     const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(drag.svg.getScreenCTM().inverse());
-    const x = Math.min(Math.max(p.x, 0), PLAN[0]);
-    const y = Math.min(Math.max(p.y, 0), PLAN[1]);
+    const [px, py] = this.view.floor([p.x, p.y], LAND_Y);
+    const x = Math.min(Math.max(px, 0), PLAN[0]);
+    const y = Math.min(Math.max(py, 0), PLAN[1]);
     drag.aim = nearest([x, y]);
     const { air, handle } = drag;
     const at = landing(...drag.aim);
     air.classList.remove("sweep");
-    for (const path of air.querySelectorAll("path")) path.setAttribute("d", curve(at));
+    for (const path of air.querySelectorAll("path")) path.setAttribute("d", curve(this.view, at));
     air.querySelectorAll("animate").forEach((a) => a.remove());
-    for (const c of air.querySelectorAll("circle")) c.setAttribute("cx", at[0]), c.setAttribute("cy", at[1]), c.setAttribute("r", reach(at));
-    handle.setAttribute("transform", `translate(${at[0]} ${at[1]})`);
+    for (const e of air.querySelectorAll("ellipse")) for (const [k, v] of Object.entries(ring(this.view, at))) e.setAttribute(k, v.toFixed(2));
+    handle.setAttribute("transform", `translate(${fixed(this.view.at(at, LAND_Y))})`);
   }
 
   dragEnd(ev, drop) {
@@ -338,51 +390,61 @@ class FrequentCard extends HTMLElement {
   // The air from the AC to where it lands: an animated stream, a landing ring and the handle to
   // drag it by. A swinging axis sweeps the stream across its row or column.
   air(fan) {
+    const view = this.view;
     const [v, h] = this.aim();
     const steps = (n) => (n ? [n] : [1, 2, 3, 4, 5, 4, 3, 2]);
     const vs = steps(v);
     const hs = steps(h);
     const frames = Array.from({ length: Math.max(vs.length, hs.length) }, (_, i) => landing(vs[i % vs.length], hs[i % hs.length]));
     const at = landing(v, h);
-    const path = curve(at);
+    const path = curve(view, at);
     const sweep = frames.length > 1;
     const loop = [...frames, frames[0]];
     const anim = (attr, values) => (sweep ? `<animate attributeName="${attr}" dur="${frames.length * 1.4}s" repeatCount="indefinite" values="${values.join(";")}"/>` : "");
-    const d = anim("d", loop.map(curve));
+    const d = anim("d", loop.map((p) => curve(view, p)));
     const width = { low: 0.6, medium: 0.9, high: 1.3 }[fan] ?? 1;
-    const ring = `<circle cx="${at[0]}" cy="${at[1]}" r="${reach(at)}">${anim("cx", loop.map((p) => p[0]))}${anim("cy", loop.map((p) => p[1]))}${anim("r", loop.map(reach))}</circle>`;
-    const grid = AIMS.map((a) => landing(...a)).map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".7"/>`).join("");
+    const rings = loop.map((p) => ring(view, p));
+    const landed = ring(view, at);
+    const ringEl = `<ellipse ${Object.entries(landed).map(([k, n]) => `${k}="${n.toFixed(2)}"`).join(" ")}>${Object.keys(landed).map((k) => anim(k, rings.map((r) => r[k].toFixed(2)))).join("")}</ellipse>`;
+    const grid = AIMS.map((a) => view.at(landing(...a), LAND_Y)).map(([x, y]) => `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r=".7"/>`).join("");
     return `<g class="grid">${grid}</g>
       <g class="air ${fan === "low" ? "slow" : ""} ${sweep ? "sweep" : ""}" style="--w:${width}">
-        <path d="${path}">${d}</path><path d="${path}" class="b">${d}</path><path d="${path}" class="c">${d}</path>${ring}</g>
-      <g class="handle" transform="translate(${at[0]} ${at[1]})" role="slider" aria-label="Drag to aim the air"><circle class="hit" r="7"/><circle class="knob" r="2.4"/></g>`;
+        <path d="${path}">${d}</path><path d="${path}" class="b">${d}</path><path d="${path}" class="c">${d}</path>${ringEl}</g>
+      <g class="handle" transform="translate(${fixed(view.at(at, LAND_Y))})" role="slider" aria-label="Drag to aim the air"><circle class="hit" r="7"/><circle class="knob" r="2.4"/></g>`;
   }
 
   plan(states) {
+    const view = this.view;
     const on = this.acOn();
     const fan = states[AC]?.attributes.fan_mode;
     const spots = Object.entries(SPOTS).map(([k, s]) => {
       const active = states[`switch.air_zones_${k}`]?.state === "on";
       const [x, y, w, h] = s.rect;
+      // The name sits on the floor along the spot's edge nearest the camera, clear of the air.
+      const [lx, ly] = [view.at([x + w / 2, y]), view.at([x + w / 2, y + h])].reduce((a, b) => (b[1] > a[1] ? b : a));
       return `<g class="spot ${active ? "on" : ""}" data-action="spot" data-spot="${k}" role="button" aria-label="${s.name}" aria-pressed="${active}">
-        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2"/>
-        <text x="${x + 1.8}" y="${y + 4}">${s.name}</text></g>`;
+        ${polygon(outline(view, s.rect, 0, SPOT_H))}
+        <text x="${lx.toFixed(2)}" y="${(ly - 1.2).toFixed(2)}">${s.name}</text></g>`;
     }).join("");
     const lights = LIGHTS.map(({ entity, name }) => {
-      const [x, y] = LIGHT_AT[entity];
-      const lit = states[entity]?.state === "on";
-      return `<g class="ceiling ${lit ? "on" : ""}" data-action="light" data-entity="${entity}" role="button" aria-label="Toggle ${name} light" aria-pressed="${lit}">
-        <circle cx="${x}" cy="${y}" r="5.5"/><text x="${x + 6}" y="${y + 1}">${name}</text></g>`;
+      const [x, y] = view.at(LIGHT_AT[entity]).map((n) => +n.toFixed(2));
+      const rgb = lightColor(states[entity]);
+      return `<g class="ceiling ${rgb ? "on" : ""}" data-action="light" data-entity="${entity}" role="button" aria-label="Toggle ${name} light" aria-pressed="${!!rgb}" style="${rgb ? `--glow:rgb(${rgb.join(",")})` : ""}">
+        <circle class="hit" cx="${x}" cy="${y}" r="5.5"/><circle class="badge" cx="${x}" cy="${y}" r="2.6"/>
+        <svg x="${(x - 1.7).toFixed(2)}" y="${(y - 1.7).toFixed(2)}" width="3.4" height="3.4" viewBox="0 0 24 24"><path d="${BULB}"/></svg>
+        <text x="${(x + 3.6).toFixed(2)}" y="${(y + 0.8).toFixed(2)}">${name}</text></g>`;
     }).join("");
     const air = on ? this.air(fan) : "";
+    const ac = outline(view, AC_RECT, AC_Y, AC_TOP);
+    const [[, acRight], [acTop, acBottom]] = bounds(ac);
     // Marked solid as it is built once the room is drawn, so the flat outlines never flash in.
     return `<div class="plan-box ${this.room3d ? "solid" : ""}"><div class="room3d"></div>
-      <svg class="plan" viewBox="0 0 ${PLAN.join(" ")}" role="img" aria-label="Office plan">
+      <svg class="plan" viewBox="0 0 ${PLAN[0]} ${(PLAN[0] / view.aspect).toFixed(2)}" role="img" aria-label="Office plan">
       <rect class="room" x="1" y="1" width="${PLAN[0] - 2}" height="${PLAN[1] - 2}" rx="1.5"/>
       ${spots}
       ${lights}
-      <g class="ac ${on ? "on" : ""}" data-action="power" role="button" aria-label="AC power"><rect x="24.5" y="84" width="18" height="5" rx="1.5"/>
-        <text x="44" y="88">AC</text></g>
+      <g class="ac ${on ? "on" : ""}" data-action="power" role="button" aria-label="AC power">${polygon(ac)}
+        <text x="${(acRight + 1.5).toFixed(2)}" y="${((acTop + acBottom) / 2 + 1).toFixed(2)}">AC</text></g>
       ${air}
     </svg></div>`;
   }
@@ -427,7 +489,7 @@ class FrequentCard extends HTMLElement {
     const ask = this.confirming;
     const attrs = ac?.attributes ?? {};
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
-      <div class="page">
+      <div class="page" style="--aspect:${this.view.aspect.toFixed(4)}">
         <header>
           <div>
             <h1>${Number.isFinite(room) ? `${room.toFixed(1)}°` : "—"}<small>office</small></h1>
@@ -501,28 +563,31 @@ const CSS = `
   .setpoint { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .plan-wrap { grid-area: plan; }
   .frame { background: var(--glass); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-  .plan-box { position: relative; aspect-ratio: 67.1 / 89.5; overflow: hidden; }
+  .plan-box { position: relative; aspect-ratio: var(--aspect); overflow: hidden; }
   .room3d canvas { width: 100%; height: 100%; display: block; }
   .plan { position: absolute; inset: 0; width: 100%; height: 100%; }
   .room { fill: rgba(255,255,255,.015); stroke: #39404a; stroke-width: .6; }
   .solid .room { display: none; }
-  .spot rect { fill: rgba(124,199,255,0); stroke: rgba(255,255,255,.07); stroke-width: .3; stroke-dasharray: 1.2 1; transition: fill .3s, stroke .3s; }
+  .spot polygon { fill: rgba(124,199,255,0); stroke: rgba(255,255,255,.07); stroke-width: .3; stroke-dasharray: 1.2 1; stroke-linejoin: round; transition: fill .3s, stroke .3s; }
   /* With the room drawn, the furniture itself lights up; the outlines are only for the flat plan. */
-  .solid .spot rect { stroke: none; }
+  .solid .spot polygon { stroke: none; }
   .ceiling { cursor: pointer; }
-  .ceiling circle { fill: transparent; }
+  .ceiling .hit { fill: transparent; }
+  .ceiling .badge { fill: rgba(13,15,17,.72); stroke: rgba(255,255,255,.18); stroke-width: .25; transition: fill .3s; }
+  .ceiling path { fill: var(--muted); pointer-events: none; }
+  .ceiling.on .badge { fill: var(--glow); stroke: none; filter: drop-shadow(0 0 1.5px var(--glow)); }
+  .ceiling.on path { fill: #111; }
   .ceiling text { fill: var(--muted); font-size: 2.2px; pointer-events: none;
     paint-order: stroke; stroke: rgba(13,15,17,.85); stroke-width: .8px; stroke-linejoin: round; }
-  .ceiling.on text { fill: var(--warm); }
-  .plan-box:not(.solid) .ceiling circle { stroke: #39404a; stroke-width: .3; }
-  .plan-box:not(.solid) .ceiling.on circle { fill: rgba(255,181,77,.25); stroke: var(--warm); }
+  .ceiling.on text { fill: var(--glow); }
   .spot text, .ac text { fill: var(--muted); font-size: 2.6px; font-weight: 500; letter-spacing: .02em; pointer-events: none;
     paint-order: stroke; stroke: rgba(13,15,17,.85); stroke-width: .8px; stroke-linejoin: round; }
   .ac text { font-size: 2.2px; }
+  .spot text { text-anchor: middle; }
   .spot { cursor: pointer; }
-  .plan-box:not(.solid) .spot.on rect { fill: rgba(124,199,255,.10); stroke: var(--cool); stroke-dasharray: none; stroke-width: .4; }
+  .plan-box:not(.solid) .spot.on polygon { fill: rgba(124,199,255,.10); stroke: var(--cool); stroke-dasharray: none; stroke-width: .4; }
   .spot.on text { fill: var(--cool); }
-  .ac rect { fill: transparent; cursor: pointer; }
+  .ac polygon { fill: transparent; cursor: pointer; }
   .ac.on text { fill: var(--cool); }
   .air { pointer-events: none; }
   .air path { fill: none; stroke: var(--cool); stroke-width: calc(var(--w) * 1px); stroke-linecap: round; stroke-dasharray: 2 5; opacity: .85; animation: flow 1.1s linear infinite; }
@@ -549,10 +614,10 @@ const CSS = `
   .automation i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #9aa3ad; transition: transform .2s, background .2s; }
   .automation.on { color: var(--cool); border-color: rgba(124,199,255,.4); }
   .automation.on i { background: rgba(124,199,255,.35); } .automation.on i::after { transform: translateX(14px); background: var(--cool); }
-  .air circle { fill: rgba(124,199,255,.18); stroke: var(--cool); stroke-width: .3; animation: land 2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+  .air ellipse { fill: rgba(124,199,255,.18); stroke: var(--cool); stroke-width: .3; animation: land 2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
   @keyframes flow { to { stroke-dashoffset: -14; } }
   @keyframes land { from { transform: scale(.6); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .air path, .air circle { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .air path, .air ellipse { animation: none; } }
   .hint { color: var(--muted); font-size: 12px; margin: 8px 2px 0; }
   .louver { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .louver rect { fill: currentColor; stroke: none; opacity: .5; }
@@ -577,7 +642,7 @@ const CSS = `
   .light input { width: 100%; accent-color: var(--warm); }
   @media (min-width: 900px) {
     .page { max-width: 1040px; padding: 32px 32px 40px; gap: 18px; align-items: start;
-      grid-template-columns: min(calc((100dvh - 330px) * 67.1 / 89.5), 60%) minmax(260px, 1fr); grid-template-areas: "head head" "plan lights"; }
+      grid-template-columns: min(calc((100dvh - 330px) * var(--aspect)), 60%) minmax(260px, 1fr); grid-template-areas: "head head" "plan lights"; }
     .lights { grid-template-columns: 1fr; }
     h1 { font-size: 56px; }
   }`;
