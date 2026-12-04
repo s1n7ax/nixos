@@ -130,9 +130,10 @@ fi
 cat "$FAKE/digikam.pids"
 EOF
 
-# The session bus is $FAKE/bus: list (busctl list --unique), tree-<conn>
-# (object paths), actions-<conn><path with / as _> (actions() reply). A
-# missing file is a failed call; $FAKE/bus.hang makes session calls hang.
+# The session bus is $FAKE/bus: list (busctl list --unique),
+# introspect-<conn> (Introspect reply of /digikam), actions-<conn>-<window>
+# (actions() reply). A missing file is a failed call; $FAKE/bus.hang makes
+# session calls hang.
 fake_bin busctl <<'EOF'
 printf '%s\n' "$*" >>"$FAKE/busctl.calls"
 if [ "$1" = --user ] && [ -e "$FAKE/bus.hang" ]; then
@@ -143,8 +144,12 @@ case $* in
     echo 's ""'
     ;;
   "--user --json=short list --unique") exec cat "$FAKE/bus/list" ;;
-  "--user --list tree "*) exec cat "$FAKE/bus/tree-$4" ;;
-  "--user --json=short call "*" org.kde.KMainWindow actions") exec cat "$FAKE/bus/actions-$4${5//\//_}" ;;
+  "--user --json=short call "*" /digikam org.freedesktop.DBus.Introspectable Introspect")
+    exec cat "$FAKE/bus/introspect-$4"
+    ;;
+  "--user --json=short call "*" /digikam/"*" org.kde.KMainWindow actions")
+    exec cat "$FAKE/bus/actions-$4-${5#/digikam/}"
+    ;;
   *)
     echo "fake busctl: unexpected call: $*" >&2
     exit 2
@@ -201,6 +206,27 @@ verdict() {
   [ "$(tail -n 1 <<<"$out")" = "$2" ] || fail "last line is not '$2':"$'\n'"$out"
 }
 
+# windows <conn> <name>...: the Introspect reply of /digikam on <conn>, as
+# Qt writes it, listing DigiKam's windows.
+windows() {
+  local conn=$1 name xml
+  shift
+  xml='<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node>
+  <interface name="org.freedesktop.DBus.Introspectable">
+    <method name="Introspect">
+      <arg name="xml_data" type="s" direction="out"/>
+    </method>
+  </interface>
+'
+  for name in "$@"; do
+    xml+="  <node name=\"$name\"/>"$'\n'
+  done
+  xml+='</node>'
+  jq -cn --arg xml "$xml" '{type: "s", data: [$xml]}' >"$FAKE/bus/introspect-$conn"
+}
+
 # DigiKam with its main window on :1.7; :1.9 (PID 42420) and :1.3 are other
 # programs, and a PID that is a prefix of DigiKam's must not match.
 digikam_main() {
@@ -208,17 +234,16 @@ digikam_main() {
   cat >"$FAKE/bus/list" <<'EOF'
 [{"name":":1.3","pid":100,"process":"kded6"},{"name":":1.7","pid":4242,"process":".digikam-wrappe"},{"name":":1.9","pid":42420,"process":"other"},{"name":":1.12","pid":null,"process":null}]
 EOF
-  printf '%s\n' / /Digikam /MainApplication /digikam /digikam/Digikam \
-    /digikam/Digikam/actions >"$FAKE/bus/tree-:1.7"
+  windows :1.7 Digikam
   echo '{"type":"as","data":[["file_quit","album_new","import_folder"]]}' \
-    >"$FAKE/bus/actions-:1.7_digikam_Digikam"
+    >"$FAKE/bus/actions-:1.7-Digikam"
 }
 # ... plus the Import window.
 digikam_import() {
   digikam_main
-  echo /digikam/MainWindow_1 >>"$FAKE/bus/tree-:1.7"
+  windows :1.7 Digikam MainWindow_1
   echo '{"type":"as","data":[["importui_close","importui_capture","file_quit"]]}' \
-    >"$FAKE/bus/actions-:1.7_digikam_MainWindow_1"
+    >"$FAKE/bus/actions-:1.7-MainWindow_1"
 }
 reset_fakes() {
   rm -rf "$FAKE"
@@ -254,7 +279,8 @@ explain
 has "digikam: ok (no Import window)"
 verdict 0 "=> may sleep"
 ! grep -q ':1\.9\|:1\.3' "$FAKE/busctl.calls" || fail "asked another program's connection"
-! grep -q '/digikam/Digikam/actions' "$FAKE/busctl.calls" || fail "asked a path that is no window"
+[ "$(grep -c -- --user "$FAKE/busctl.calls")" = 3 ] ||
+  fail "expected 3 bus calls (list, Introspect, actions):"$'\n'"$(cat "$FAKE/busctl.calls")"
 pass "DigiKam main window only: ok"
 
 # The Import window, open (copying, on a prompt or idle: all the same).
@@ -292,22 +318,22 @@ out=$(power-profile can-sleep) || rc=$?
   fail "journal got: $(cat "$FAKE/log")"
 pass "Import window closed: may sleep"
 
-# No answer: the object tree, a window's actions(), the bus, or DigiKam
+# No answer: the window list, a window's actions(), the bus, or DigiKam
 # not on the bus at all.
 no_answer="digikam: BUSY (DigiKam runs, no answer over D-Bus)"
 reset_fakes
 load_file 12
 digikam_import
-rm "$FAKE/bus/tree-:1.7"
+rm "$FAKE/bus/introspect-:1.7"
 explain
 has "$no_answer"
 verdict 1 "=> busy: digikam: DigiKam runs, no answer over D-Bus"
-pass "no object tree: busy"
+pass "no window list: busy"
 
 reset_fakes
 load_file 12
 digikam_main
-echo /digikam/MainWindow_1 >>"$FAKE/bus/tree-:1.7"
+windows :1.7 Digikam MainWindow_1
 explain
 has "$no_answer"
 pass "a window without actions(): busy"

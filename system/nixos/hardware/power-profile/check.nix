@@ -36,6 +36,7 @@ runCommand "power-profile-check"
       cli
       watch
       gnused
+      jq
       shellcheck
     ];
   }

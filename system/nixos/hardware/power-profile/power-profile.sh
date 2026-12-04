@@ -978,10 +978,11 @@ check_vm() {
 # /digikam/<name> with org.kde.KMainWindow, whose actions() lists the
 # window's action names; only the Import window has importui_* ones. Its
 # other windows never count. While DigiKam runs, no answer counts as busy.
-# Every busctl call runs under `timeout`: --timeout does not bound `tree`.
+# The windows are the child nodes of /digikam: one Introspect call, as each
+# window's actions sit below it as hundreds of objects of their own.
 # NixOS runs DigiKam as .digikam-wrapped (comm cut to 15 characters).
 check_digikam() {
-  local out rc=0 conns conn paths path windows=0 conn_failed=0 call_failed=0
+  local out rc=0 conns conn names name windows=0 conn_failed=0 call_failed=0
   out=$(pgrep -u "$UID" -x -- 'digikam|\.digikam-wrappe' 2>&1) || rc=$?
   case $rc in
     0) ;;
@@ -1000,18 +1001,15 @@ check_digikam() {
       '.[] | " \(.pid) " as $pid | select(.pid != null and ($pids | contains($pid))) | .name' 2>/dev/null) ||
     conns=
   for conn in $conns; do
-    if ! paths=$(timeout 2 busctl --user --list tree "$conn" 2>/dev/null); then
+    if ! names=$(timeout 2 busctl --user --json=short call "$conn" /digikam \
+      org.freedesktop.DBus.Introspectable Introspect 2>/dev/null |
+      jq -r '.data[0] | scan("<node name=\"([^\"/]+)\"") | .[0]' 2>/dev/null); then
       conn_failed=1
       continue
     fi
-    for path in $paths; do
-      case $path in
-        /digikam/*/*) continue ;;
-        /digikam/?*) ;;
-        *) continue ;;
-      esac
+    for name in $names; do
       windows=$((windows + 1))
-      out=$(timeout 2 busctl --user --json=short call "$conn" "$path" org.kde.KMainWindow actions 2>/dev/null |
+      out=$(timeout 2 busctl --user --json=short call "$conn" "/digikam/$name" org.kde.KMainWindow actions 2>/dev/null |
         jq -r '.data[0] | any(startswith("importui_"))' 2>/dev/null) || out=
       case $out in
         true)
