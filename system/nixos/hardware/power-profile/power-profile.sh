@@ -982,8 +982,8 @@ check_vm() {
 # window's actions sit below it as hundreds of objects of their own.
 # NixOS runs DigiKam as .digikam-wrapped (comm cut to 15 characters).
 check_digikam() {
-  local out rc=0 conns conn names name windows=0 conn_failed=0 call_failed=0
-  out=$(pgrep -u "$UID" -x -- 'digikam|\.digikam-wrappe' 2>&1) || rc=$?
+  local pids rc=0 conns conn names name import windows=0 conn_failed=0 call_failed=0
+  pids=$(pgrep -u "$UID" -x -- 'digikam|\.digikam-wrappe' 2>&1) || rc=$?
   case $rc in
     0) ;;
     1)
@@ -991,13 +991,13 @@ check_digikam() {
       return 0
       ;;
     *)
-      signal digikam busy "pgrep failed: $out"
+      signal digikam busy "pgrep failed: $pids"
       return 0
       ;;
   esac
   # DigiKam's bus connections, found by PID.
   conns=$(timeout 2 busctl --user --json=short list --unique 2>/dev/null |
-    jq -r --arg pids " ${out//$'\n'/ } " \
+    jq -r --arg pids " ${pids//$'\n'/ } " \
       '.[] | " \(.pid) " as $pid | select(.pid != null and ($pids | contains($pid))) | .name' 2>/dev/null) ||
     conns=
   for conn in $conns; do
@@ -1009,9 +1009,9 @@ check_digikam() {
     fi
     for name in $names; do
       windows=$((windows + 1))
-      out=$(timeout 2 busctl --user --json=short call "$conn" "/digikam/$name" org.kde.KMainWindow actions 2>/dev/null |
-        jq -r '.data[0] | any(startswith("importui_"))' 2>/dev/null) || out=
-      case $out in
+      import=$(timeout 2 busctl --user --json=short call "$conn" "/digikam/$name" org.kde.KMainWindow actions 2>/dev/null |
+        jq -r '.data[0] | any(startswith("importui_"))' 2>/dev/null) || import=
+      case $import in
         true)
           signal digikam busy "Import window open"
           return 0

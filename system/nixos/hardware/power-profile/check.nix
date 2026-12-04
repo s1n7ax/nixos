@@ -35,7 +35,6 @@ runCommand "power-profile-check"
     nativeBuildInputs = [
       cli
       watch
-      gnused
       jq
       shellcheck
     ];
