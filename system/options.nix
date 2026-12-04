@@ -393,10 +393,15 @@ with lib;
               default = 128;
               description = "Busy while the default-route interface moves at least this many KiB/s (received + sent), averaged over busy.window seconds. The dev VM's traffic goes through the host's interface.";
             };
+            diskKiBps = mkOption {
+              type = types.ints.positive;
+              default = 1024;
+              description = "Busy while the physical disks (NVMe, SATA, USB drives, card readers) read and write at least this many KiB/s together, averaged over busy.window seconds: a file copy from any program keeps the PC awake. Other heavy disk work, such as installing a game, counts too. The dev VM's disk images live on the host's disks.";
+            };
             window = mkOption {
               type = types.ints.between 10 600;
               default = 60;
-              description = "Seconds the CPU and network averages cover (sampled by the power-watch user unit every 5 s).";
+              description = "Seconds the CPU, network and disk averages cover (sampled by the power-watch user unit every 5 s).";
             };
             agentProcesses = mkOption {
               type = types.listOf (types.strMatching "[^/[:cntrl:]]{1,15}");

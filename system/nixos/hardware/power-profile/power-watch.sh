@@ -16,9 +16,10 @@
 # `sleep`, so "Suspend now" still works), whatever auto says: controller play
 # makes no keyboard/mouse input.
 #
-# It also samples CPU and network load for the busy check (`power-profile
-# can-sleep`): every POWER_WATCH_LOAD_EVERY seconds it writes the averages
-# over the last POWER_WATCH_LOAD_WINDOW seconds to the load file.
+# It also samples CPU, network and disk load for the busy check
+# (`power-profile can-sleep`): every POWER_WATCH_LOAD_EVERY seconds it
+# writes the averages over the last POWER_WATCH_LOAD_WINDOW seconds to the
+# load file.
 #
 # Environment (set by the NixOS module; tests point it at a fake tree):
 #   POWER_WATCH_APPS              named apps, one per line
@@ -291,17 +292,22 @@ release_inhibitor() {
 # window with a suspend in it still gives the right core count (the dev VM's
 # vCPUs are host threads, so they count). Network: bytes received + sent on
 # the default-route interface (the dev VM's user-mode network goes through
-# host sockets, so its traffic shows there too). Everything is read with
-# builtins; one `mv` per sample keeps the file atomic.
+# host sockets, so its traffic shows there too). Disk: bytes read + written
+# on the physical disks, so a file copy from any program shows (the dev VM's
+# disk images live on them too). Everything is read with builtins; one `mv`
+# per sample keeps the file atomic.
 
 # Samples in the window, oldest first: uptime in 1/100 s, busy and total
-# jiffies, rx and tx bytes.
+# jiffies, rx and tx bytes, disk sectors read and written.
 load_t=()
 load_busy=()
 load_total=()
 load_rx=()
 load_tx=()
+load_rd=()
+load_wr=()
 load_iface=
+load_disks=
 load_next=0
 ncpu=0
 
@@ -328,12 +334,33 @@ default_iface() {
   done 2>/dev/null <"$proc/net/route" || true
 }
 
+# Sets rd and wr to the 512-byte sectors read and written by the physical
+# disks, and disks to their names, comma-separated ("none" without any). A
+# physical disk is a whole disk with a device link in sysfs: NVMe, SATA, USB
+# drives and card readers, MMC. Partitions would count twice; loop,
+# device-mapper, md and zram are virtual.
+disk_counters() {
+  local _major _minor name _reads _merged sect_rd _ms _writes _wmerged sect_wr _rest
+  rd=0
+  wr=0
+  disks=
+  while read -r _major _minor name _reads _merged sect_rd _ms _writes _wmerged sect_wr _rest; do
+    [ -e "$sys/block/$name/device" ] || continue
+    rd=$((rd + sect_rd))
+    wr=$((wr + sect_wr))
+    disks+="${disks:+,}$name"
+  done 2>/dev/null <"$proc/diskstats" || true
+  disks=${disks:-none}
+}
+
 load_reset() {
   load_t=()
   load_busy=()
   load_total=()
   load_rx=()
   load_tx=()
+  load_rd=()
+  load_wr=()
 }
 
 load_drop_oldest() {
@@ -342,16 +369,21 @@ load_drop_oldest() {
   load_total=("${load_total[@]:1}")
   load_rx=("${load_rx[@]:1}")
   load_tx=("${load_tx[@]:1}")
+  load_rd=("${load_rd[@]:1}")
+  load_wr=("${load_wr[@]:1}")
 }
 
 # Takes a sample and rewrites the load file:
 #   time=<epoch> span=<s> cores=<n.nn> cores_centi=<n> net_kib=<KiB/s>
-#   rx_kib=<KiB/s> tx_kib=<KiB/s> iface=<name>
+#   rx_kib=<KiB/s> tx_kib=<KiB/s> iface=<name> disk_kib=<KiB/s>
+#   read_kib=<KiB/s> write_kib=<KiB/s> disks=<names>
 # The window restarts after a gap of more than 3 samples (suspend), on an
-# interface change, or when a counter goes back (interface re-created).
+# interface or disk change (a USB drive plugged in or out), or when a
+# counter goes back (interface or disk re-created).
 load_sample() {
   local up _cpu user nice system idle iowait irq softirq steal _rest busy total
-  local iface rx=0 tx=0 n span dbusy dtotal centi rx_kib tx_kib tmp
+  local iface rx=0 tx=0 rd wr disks n span dbusy dtotal centi rx_kib tx_kib
+  local rd_kib wr_kib tmp
   read -r up _rest <"$proc/uptime" || return 0
   up=${up/./}
   up=$((10#$up))
@@ -363,22 +395,27 @@ load_sample() {
     read -r rx 2>/dev/null <"$sys/class/net/$iface/statistics/rx_bytes" || rx=0
     read -r tx 2>/dev/null <"$sys/class/net/$iface/statistics/tx_bytes" || tx=0
   fi
+  disk_counters
 
   n=${#load_t[@]}
   if [ "$n" -gt 0 ] &&
     { [ $((up - load_t[n - 1])) -gt $((3 * load_every * 100)) ] ||
-      [ "$iface" != "$load_iface" ] ||
+      [ "$iface" != "$load_iface" ] || [ "$disks" != "$load_disks" ] ||
       [ "$rx" -lt "${load_rx[n - 1]}" ] || [ "$tx" -lt "${load_tx[n - 1]}" ] ||
+      [ "$rd" -lt "${load_rd[n - 1]}" ] || [ "$wr" -lt "${load_wr[n - 1]}" ] ||
       [ "$total" -lt "${load_total[n - 1]}" ]; }; then
     load_reset
     n=0
   fi
   load_iface=$iface
+  load_disks=$disks
   load_t+=("$up")
   load_busy+=("$busy")
   load_total+=("$total")
   load_rx+=("$rx")
   load_tx+=("$tx")
+  load_rd+=("$rd")
+  load_wr+=("$wr")
   n=$((n + 1))
   # Keep the newest sample that is at least a window old as the base.
   while [ "$n" -gt 2 ] && [ $((up - load_t[1])) -ge $((load_window * 100)) ]; do
@@ -398,11 +435,15 @@ load_sample() {
   # bytes / 1024 / (span / 100) KiB/s
   rx_kib=$(((rx - load_rx[0]) * 100 / 1024 / span))
   tx_kib=$(((tx - load_tx[0]) * 100 / 1024 / span))
+  # sectors * 512 / 1024 / (span / 100) KiB/s
+  rd_kib=$(((rd - load_rd[0]) * 50 / span))
+  wr_kib=$(((wr - load_wr[0]) * 50 / span))
 
   tmp=$load_file.tmp
-  if ! printf 'time=%s\nspan=%s\ncores=%d.%02d\ncores_centi=%s\nnet_kib=%s\nrx_kib=%s\ntx_kib=%s\niface=%s\n' \
+  if ! printf 'time=%s\nspan=%s\ncores=%d.%02d\ncores_centi=%s\nnet_kib=%s\nrx_kib=%s\ntx_kib=%s\niface=%s\ndisk_kib=%s\nread_kib=%s\nwrite_kib=%s\ndisks=%s\n' \
     "$EPOCHSECONDS" $((span / 100)) $((centi / 100)) $((centi % 100)) "$centi" \
-    $((rx_kib + tx_kib)) "$rx_kib" "$tx_kib" "${iface:-none}" 2>/dev/null >"$tmp" ||
+    $((rx_kib + tx_kib)) "$rx_kib" "$tx_kib" "${iface:-none}" \
+    $((rd_kib + wr_kib)) "$rd_kib" "$wr_kib" "$disks" 2>/dev/null >"$tmp" ||
     ! mv -f "$tmp" "$load_file"; then
     warn "cannot write $load_file"
   fi
@@ -478,6 +519,9 @@ cmd_stop() {
     warn "power-profile sync failed"
   fi
 }
+
+# The flake check's test.sh sources this file for its functions.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 case ${1:-run} in
   run) cmd_run ;;

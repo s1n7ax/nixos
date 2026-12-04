@@ -21,10 +21,11 @@
 # Idle (idle.enable): hypridle (power-idle) turns the screen off after
 # idle.screenOffTimeout, suspends after idle.suspendTimeout unless something
 # is busy (`power-profile can-sleep`), and starts swaylock (power-lock)
-# before sleep. Busy signals: Stay awake, a game, CPU/network load (sampled
-# by power-watch), SSH sessions, agent sessions on the host and in
-# idle.busy.statusVm (virtiofs status share), a third-party logind sleep
-# block, playing audio. The rofi menu adds Suspend now and Stay awake.
+# before sleep. Busy signals: Stay awake, a game, CPU/network/disk load
+# (sampled by power-watch), SSH sessions, agent sessions on the host and in
+# idle.busy.statusVm (virtiofs status share), DigiKam's Import window, a
+# third-party logind sleep block, playing audio. The rofi menu adds Suspend
+# now and Stay awake.
 #
 # Journal: `journalctl -b -u 'power-profile-*'`.
 let
@@ -67,6 +68,7 @@ let
     );
     POWER_PROFILE_BUSY_CPU_CENTI = toString (builtins.floor (busy.cpuCores * 100 + 0.5));
     POWER_PROFILE_BUSY_NET_KIBPS = toString busy.networkKiBps;
+    POWER_PROFILE_BUSY_DISK_KIBPS = toString busy.diskKiBps;
     POWER_PROFILE_BUSY_AGENTS = agentRegex;
     POWER_PROFILE_SSH_PORTS = toString sshPorts;
     POWER_PROFILE_AUDIO_IGNORE = lib.concatStringsSep "\n" busy.audioIgnore;
@@ -98,7 +100,7 @@ let
       config.systemd.package
       # notify-send; rofi (menu) comes from the user's PATH.
       pkgs.libnotify
-      # Busy check: pgrep, ss, pw-dump, jq.
+      # Busy check: pgrep, ss, pw-dump, jq (busctl from systemd).
       pkgs.procps
       pkgs.iproute2
       pipewire
