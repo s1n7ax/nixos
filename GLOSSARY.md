@@ -19,3 +19,11 @@ _Avoid_: remote-agent launcher, the Chrome app
 **Top bar**:
 The status bar along the top of every monitor on the desktop.
 _Avoid_: panel, status bar, Waybar
+
+**Auto-suspend**:
+The desktop suspending by itself after a stretch without keyboard or mouse input, unless a busy signal holds it off. It is not the screen turning off, which happens earlier and on its own timer.
+_Avoid_: sleep, idle sleep
+
+**Busy signal**:
+One reason the desktop holds off auto-suspend, such as Stay awake, a running game, an agent session, a file copy or DigiKam's Import window. `power-profile can-sleep --explain` lists each one.
+_Avoid_: reason to stay awake, wake lock, inhibitor
