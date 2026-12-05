@@ -37,13 +37,14 @@
 # Sleep: hypridle suspends after the idle timeout only when `can-sleep` says
 # nothing is busy (exit 0), and asks again every 30 s while it says busy.
 # Busy signals, cheapest first: Stay awake, a running game, CPU and network
-# load (averages sampled by power-watch), SSH sessions into the desktop or a
-# VM, agent sessions (Claude Code, pi, opencode, even idle) on the host and
-# in the dev VM (its status share), a third-party logind sleep block,
-# playing audio. "Stay awake" is a wall-clock deadline (or "until off") in
-# the runtime dir: it does not survive a reboot, and time asleep counts. It
-# blocks only the suspend; the screen still turns off. "Suspend now"
-# (`suspend --now`) ignores all of it.
+# load, disk throughput (any file copy; averages sampled by power-watch), SSH
+# sessions into the desktop or a VM, agent sessions (Claude Code, pi,
+# opencode, even idle) on the host and in the dev VM (its status share),
+# DigiKam's Import window (open, even idle), a third-party logind sleep
+# block, playing audio. "Stay awake" is a wall-clock deadline (or "until
+# off") in the runtime dir: it does not survive a reboot, and time asleep
+# counts. It blocks only the suspend; the screen still turns off. "Suspend
+# now" (`suspend --now`) ignores all of it.
 #
 # Environment (set by the NixOS module; tests point it at a fake tree):
 #   POWER_PROFILE_STATE_FILE         persisted state
@@ -66,6 +67,7 @@
 #                                    $XDG_RUNTIME_DIR/power-profile/load
 #   POWER_PROFILE_BUSY_CPU_CENTI     busy at this many 1/100 cores (150)
 #   POWER_PROFILE_BUSY_NET_KIBPS     busy at this many KiB/s (128)
+#   POWER_PROFILE_BUSY_DISK_KIBPS    busy at this many disk KiB/s (1024)
 #   POWER_PROFILE_BUSY_AGENTS        agent process names (comm), extended
 #                                    regex; empty = no agent check
 #   POWER_PROFILE_SSH_PORTS          local ports of SSH sessions, space-
@@ -102,6 +104,7 @@ busy_file=$idle_dir/busy
 load_file=${POWER_PROFILE_LOAD_FILE:-$idle_dir/load}
 busy_cpu_centi=${POWER_PROFILE_BUSY_CPU_CENTI:-150}
 busy_net_kibps=${POWER_PROFILE_BUSY_NET_KIBPS:-128}
+busy_disk_kibps=${POWER_PROFILE_BUSY_DISK_KIBPS:-1024}
 agents_re=${POWER_PROFILE_BUSY_AGENTS:-}
 ssh_ports=${POWER_PROFILE_SSH_PORTS:-}
 audio_ignore=${POWER_PROFILE_AUDIO_IGNORE:-}
@@ -795,17 +798,29 @@ check_game() {
   fi
 }
 
-# CPU and network averages from power-watch. No fresh data counts as busy:
-# heavy work could be running unseen.
-check_load() {
-  local age centi cores net rx tx span iface limit
+# Reads power-watch's load file into kv; fails with load_problem set when
+# there is no fresh data.
+load_problem=
+read_load() {
+  local age
   if ! read_kv_all "$load_file" || ! is_number "${kv[time]:-}"; then
-    signal load busy "no load data from power-watch (systemctl --user status power-watch)"
-    return 0
+    load_problem="no load data from power-watch (systemctl --user status power-watch)"
+    return 1
   fi
   age=$((EPOCHSECONDS - kv[time]))
   if [ "$age" -gt "$load_max_age" ] || [ "$age" -lt -5 ]; then
-    signal load busy "load data ${age} s old (systemctl --user status power-watch)"
+    load_problem="load data ${age} s old (systemctl --user status power-watch)"
+    return 1
+  fi
+  return 0
+}
+
+# CPU and network averages from power-watch. No fresh data counts as busy:
+# heavy work could be running unseen.
+check_load() {
+  local centi cores net rx tx span iface limit
+  if ! read_load; then
+    signal load busy "$load_problem"
     return 0
   fi
   centi=${kv[cores_centi]:-}
@@ -829,6 +844,29 @@ check_load() {
     signal network busy "$net KiB/s on $iface (rx $rx, tx $tx) over ${span} s, busy at $busy_net_kibps"
   else
     signal network ok "$net KiB/s on $iface (rx $rx, tx $tx)"
+  fi
+}
+
+# Disk throughput from power-watch: a file copy from any program (file
+# manager, cp, rsync, DigiKam) reads or writes the physical disks. Other
+# heavy disk work counts too. No fresh disk data counts as busy; a
+# power-watch started before disk sampling existed writes none.
+check_disk() {
+  local disk detail
+  if ! read_load; then
+    signal disk busy "$load_problem"
+    return 0
+  fi
+  disk=${kv[disk_kib]:-}
+  if ! is_number "$disk"; then
+    signal disk busy "no disk data from power-watch (systemctl --user restart power-watch)"
+    return 0
+  fi
+  detail="$disk KiB/s on ${kv[disks]:-?} (read ${kv[read_kib]:-?}, write ${kv[write_kib]:-?})"
+  if [ "$disk" -ge "$busy_disk_kibps" ]; then
+    signal disk busy "$detail over ${kv[span]:-?} s, busy at $busy_disk_kibps"
+  else
+    signal disk ok "$detail"
   fi
 }
 
@@ -935,6 +973,64 @@ check_vm() {
   fi
 }
 
+# DigiKam's Import window, open (copying, on a prompt, or idle), asked over
+# the session bus. KXmlGui registers each DigiKam window as
+# /digikam/<name> with org.kde.KMainWindow, whose actions() lists the
+# window's action names; only the Import window has importui_* ones. Its
+# other windows never count. While DigiKam runs, no answer counts as busy.
+# The windows are the child nodes of /digikam: one Introspect call, as each
+# window's actions sit below it as hundreds of objects of their own.
+# NixOS runs DigiKam as .digikam-wrapped (comm cut to 15 characters).
+check_digikam() {
+  local pids rc=0 conns conn names name import windows=0 conn_failed=0 call_failed=0
+  pids=$(pgrep -u "$UID" -x -- 'digikam|\.digikam-wrappe' 2>&1) || rc=$?
+  case $rc in
+    0) ;;
+    1)
+      signal digikam ok "not running"
+      return 0
+      ;;
+    *)
+      signal digikam busy "pgrep failed: $pids"
+      return 0
+      ;;
+  esac
+  # DigiKam's bus connections, found by PID.
+  conns=$(timeout 2 busctl --user --json=short list --unique 2>/dev/null |
+    jq -r --arg pids " ${pids//$'\n'/ } " \
+      '.[] | " \(.pid) " as $pid | select(.pid != null and ($pids | contains($pid))) | .name' 2>/dev/null) ||
+    conns=
+  for conn in $conns; do
+    if ! names=$(timeout 2 busctl --user --json=short call "$conn" /digikam \
+      org.freedesktop.DBus.Introspectable Introspect 2>/dev/null |
+      jq -r '.data[0] | scan("<node name=\"([^\"/]+)\"") | .[0]' 2>/dev/null); then
+      conn_failed=1
+      continue
+    fi
+    for name in $names; do
+      windows=$((windows + 1))
+      import=$(timeout 2 busctl --user --json=short call "$conn" "/digikam/$name" org.kde.KMainWindow actions 2>/dev/null |
+        jq -r '.data[0] | any(startswith("importui_"))' 2>/dev/null) || import=
+      case $import in
+        true)
+          signal digikam busy "Import window open"
+          return 0
+          ;;
+        false) ;;
+        *) call_failed=1 ;;
+      esac
+    done
+  done
+  # A connection that did not answer only matters when no other one showed
+  # DigiKam's windows: they all live on one connection.
+  if [ -z "$conns" ] || [ "$call_failed" = 1 ] ||
+    { [ "$conn_failed" = 1 ] && [ "$windows" = 0 ]; }; then
+    signal digikam busy "DigiKam runs, no answer over D-Bus"
+  else
+    signal digikam ok "no Import window"
+  fi
+}
+
 # Someone else's logind sleep block (our own pieces never take one; games
 # take `idle`, hypridle a sleep delay).
 check_sleep_block() {
@@ -1010,8 +1106,8 @@ cmd_can_sleep() {
   esac
   [ $# -eq 0 ] || explain=1
   # Cheapest first; without --explain the first busy signal ends the check.
-  for check in check_stay_awake check_game check_load check_vm check_ssh \
-    check_host_agents check_sleep_block check_audio; do
+  for check in check_stay_awake check_game check_load check_disk check_vm \
+    check_ssh check_host_agents check_digikam check_sleep_block check_audio; do
     "$check"
     [ "$explain" = 1 ] || [ ${#busy_reasons[@]} -eq 0 ] || break
   done
