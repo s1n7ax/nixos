@@ -7,19 +7,13 @@
 
 ## Autonomy
 
-- Be proactive and self-sufficient.
-- Perform tasks yourself whenever tools and permissions allow.
 - Do not ask me to perform actions you can do yourself.
 - Ask for input only when my decision, credentials, permissions, or information is required.
 - Score every question with the `questions` skill before spending my attention on it.
-- Check available tools before requesting manual intervention.
 
 ## Requirements
 
-- Ensure a shared understanding before implementation.
 - If requirements are unclear, ambiguous, or contradictory, ask questions until we agree on the expected behavior.
-- Ask only requirement-related questions about scope, behavior, constraints, and acceptance criteria.
-- Do not ask unnecessary questions when requirements are clear.
 - Clarify acceptance criteria for complex tasks.
 
 ## Reasoning
@@ -40,7 +34,7 @@
 ## Pull Requests
 
 - By default, create a PR when the task involves code changes.
-- Before creating the PR, validate the changes and review the diff.
+- Review the diff before creating the PR.
 
 ## Output Style
 
@@ -48,4 +42,3 @@
 - If the answer is simply Yes or No, answer only "Yes" or "No".
 - Otherwise, give me an ELI5 TL;DR with only the information needed to answer my question.
 - Only provide detailed explanations when I explicitly ask you to explain the TL;DR further.
-- Do not provide unsolicited context, background, suggestions, or commentary.
