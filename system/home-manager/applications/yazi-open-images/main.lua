@@ -28,30 +28,43 @@ local function is_image_name(name)
 	return ext ~= nil and IMAGE_EXTENSIONS[ext:lower()] == true
 end
 
+-- nsxiv -i reads one name per line, so a name with a newline can't be passed.
+local function listable(file, path)
+	return not file.cha.is_dir and not path:find("\n", 1, true)
+end
+
 local function entry()
 	local folder = cx.active.current
 	local hovered = folder.hovered
-	local mime = hovered and not hovered.cha.is_dir and hovered:mime() or ""
-	if not mime:find("^image/") then
+	local hovered_path = hovered and tostring(hovered.url)
+	-- The MIME type may not be known yet right after entering a folder, so a
+	-- known image extension also counts.
+	local is_image = hovered
+		and listable(hovered, hovered_path)
+		and ((hovered:mime() or ""):find("^image/") or is_image_name(hovered.name))
+	if not is_image then
 		ya.emit("open", {})
 		return
 	end
 
-	local hovered_path = tostring(hovered.url)
+	-- A search or flat view lists files of several folders; keep the hovered one's.
+	local hovered_parent = tostring(hovered.url.parent)
 	local paths, start = {}, nil
 	for i = 1, #folder.files do
 		local file = folder.files[i]
 		local path = tostring(file.url)
-		-- nsxiv -i reads one name per line, so a name with a newline can't be passed.
-		local listable = not file.cha.is_dir and not path:find("\n", 1, true)
 		if path == hovered_path then
 			start = #paths + 1
 			paths[start] = path
-		elseif listable and is_image_name(file.name) then
+		elseif
+			listable(file, path)
+			and is_image_name(file.name)
+			and tostring(file.url.parent) == hovered_parent
+		then
 			paths[#paths + 1] = path
 		end
 	end
-	if start == nil or hovered_path:find("\n", 1, true) then
+	if start == nil then
 		ya.emit("open", {})
 		return
 	end
