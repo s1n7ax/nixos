@@ -1,15 +1,33 @@
 {
   lib,
   config,
+  pkgs,
   pkgs-unstable,
   ...
 }:
+let
+  # `o` on an image opens nsxiv with the folder's images, only where there is a
+  # graphical session (not the MacBook, not the headless server).
+  openImages = config.features.desktop.hyprland.enable;
+
+  # nsxiv stops at the last image; this one wraps around to the first, and back.
+  nsxivWrap = pkgs.nsxiv.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./yazi-open-images/nsxiv-wrap-navigation.patch ];
+  });
+in
 lib.mkIf config.features.cli.yazi.enable {
   programs.yazi = {
     enable = true;
     package = pkgs-unstable.yazi;
     enableFishIntegration = true;
     shellWrapperName = "y";
+    plugins = lib.optionalAttrs openImages {
+      open-images = pkgs.writeTextDir "main.lua" (
+        builtins.replaceStrings [ "@nsxiv@" ] [ (lib.getExe nsxivWrap) ] (
+          builtins.readFile ./yazi-open-images/main.lua
+        )
+      );
+    };
     keymap = {
       mgr.prepend_keymap = [
         {
@@ -161,6 +179,14 @@ lib.mkIf config.features.cli.yazi.enable {
           for = "linux";
           run = "shell --orphan -- losslesscut %h";
           desc = "Open hovered video in LosslessCut";
+        }
+      ]
+      ++ lib.optionals openImages [
+        {
+          on = "o";
+          for = "linux";
+          run = "plugin open-images";
+          desc = "Open hovered image with the folder's images, or open selected files";
         }
       ];
       pick.prepend_keymap = [
