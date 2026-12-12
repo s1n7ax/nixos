@@ -641,8 +641,8 @@ with lib;
         enable = mkEnableOption "LibreWolf browser";
       };
 
-      firefox.startupTabs = {
-        enable = mkEnableOption "Firefox project tabs on startup";
+      firefox.blankStartPage = {
+        enable = mkEnableOption "Firefox starts on an empty page instead of restoring the previous session";
       };
     };
 

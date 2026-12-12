@@ -271,7 +271,14 @@ in
             "hyprland.start"
             (lib.generators.mkLuaInline ''
               function()
-                hl.exec_cmd("${config.settings.terminal}")
+                hl.exec_cmd("${
+                  # The remote-agent app replaces the login terminal where it
+                  # exists; SUPER + Return still opens a terminal.
+                  if config.features.desktop.remote-agent.enable then
+                    "remote-agent open"
+                  else
+                    config.settings.terminal
+                }")
                 hl.exec_cmd("xdg-open 'https://'")
               end'')
           ];
