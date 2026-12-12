@@ -1,12 +1,4 @@
-{
-  config,
-  lib,
-  pkgs,
-  ...
-}:
-let
-  startupTabs = config.features.web.firefox.startupTabs.enable;
-in
+{ config, ... }:
 {
   imports = [
     ./profiles/s1n7ax
@@ -34,11 +26,6 @@ in
 
   programs.firefox = {
     enable = config.features.web.enable;
-    package = lib.mkIf startupTabs (
-      pkgs.firefox.override {
-        extraPrefsFiles = [ "${./startup-tabs.js}" ];
-      }
-    );
     configPath = "${config.xdg.configHome}/mozilla/firefox";
 
     # ---- POLICIES ----
@@ -89,7 +76,8 @@ in
       };
       Homepage = {
         Locked = true;
-        StartPage = if startupTabs then "none" else "previous-session";
+        StartPage =
+          if config.features.web.firefox.blankStartPage.enable then "none" else "previous-session";
       };
       HttpAllowlist = [ "192.168.1.110" ];
       HttpsOnlyMode = "force_enabled";

@@ -12,6 +12,14 @@ let
   voice-indicator = pkgs.callPackage ./hyprland/voice-indicator { };
   powerProfile = config.features.hardware.power-profile;
 
+  # Opened at login: the remote-agent app where it exists, a terminal
+  # otherwise. SUPER + Return still opens a terminal.
+  loginApp =
+    if config.features.desktop.remote-agent.enable then
+      "remote-agent open"
+    else
+      config.settings.terminal;
+
   monitor = {
     output = "";
     mode = "3440x1440@144.00Hz";
@@ -271,7 +279,7 @@ in
             "hyprland.start"
             (lib.generators.mkLuaInline ''
               function()
-                hl.exec_cmd("${config.settings.terminal}")
+                hl.exec_cmd("${loginApp}")
                 hl.exec_cmd("xdg-open 'https://'")
               end'')
           ];
