@@ -83,12 +83,6 @@ in
         # kdePackages.kdenlive
       ]
     )
-    ++ lib.optionals f.multimedia.video.enable (
-      with pkgs;
-      [
-        losslesscut
-      ]
-    )
     ++ lib.optionals f.multimedia.mobile.enable (with pkgs; [ waydroid ])
     ++ lib.optionals f.multimedia.gaming.enable (with pkgs; [ steam ])
 

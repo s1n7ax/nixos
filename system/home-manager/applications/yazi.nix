@@ -171,15 +171,6 @@ lib.mkIf config.features.cli.yazi.enable {
           run = "shell --block -- img-to-pdf %s && ya emit escape --select";
           desc = "Create output.pdf from selected images";
         }
-        {
-          on = [
-            "g"
-            "v"
-          ];
-          for = "linux";
-          run = "shell --orphan -- losslesscut %h";
-          desc = "Open hovered video in LosslessCut";
-        }
       ]
       ++ lib.optionals openImages [
         {
