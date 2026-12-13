@@ -96,7 +96,7 @@
       enable = true;
       browser.enable = true;
       firefox.librewolf.enable = true;
-      firefox.startupTabs.enable = true;
+      firefox.blankStartPage.enable = true;
     };
 
     presentation = {
