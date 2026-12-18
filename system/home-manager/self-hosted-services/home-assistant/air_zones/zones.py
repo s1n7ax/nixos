@@ -44,7 +44,7 @@ GENTLE_AFTER = timedelta(hours=3)
 
 TEMPERATURE = 29
 # Late in sleep the room gets humid; a lower target makes the AC cool and dry it.
-GENTLE_TEMPERATURE = 27
+GENTLE_TEMPERATURE = 28
 FAN_HIGH = "high"
 FAN_MEDIUM = "medium"
 HOLD = timedelta(hours=1)
