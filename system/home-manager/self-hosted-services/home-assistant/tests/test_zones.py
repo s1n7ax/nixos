@@ -178,8 +178,8 @@ def test_without_a_sleep_signal_the_fan_goes_medium_at_0430_until_0800(now, targ
         (at(21, 12), TEMPERATURE),
     ],
 )
-def test_without_a_sleep_signal_the_target_is_27_from_0430_until_0800(now, degrees):
-    assert GENTLE_TEMPERATURE == 27
+def test_without_a_sleep_signal_the_target_is_28_from_0430_until_0800(now, degrees):
+    assert GENTLE_TEMPERATURE == 28
     assert temperature(now, asleep_since(now, None, None)) == degrees
 
 
