@@ -1,7 +1,7 @@
 // The Frequent tab: the office drawn in 3D (room-3d.js) with everything for the AC on it, the
 // way a car shows its climate: the air streams from the AC to where it lands and is dragged to
 // aim it, the spots light up and are tapped on and off, and the fan, swing and automation sit in
-// the room's bar under the AC. The ceiling lights are tapped on the room too; their cards stay.
+// the room's bar under the AC. Beside it, the office lights (off, dim or bright) and who is away.
 // Look: Night — dark, quiet, warm light and cool air.
 
 const AC = "climate.panasonic_ac_panasonic_ac";
@@ -15,17 +15,26 @@ const LIGHTS = [
   { entity: "light.b_office_srinesh", name: "Srinesh" },
   { entity: "light.b_office_nidu", name: "Nidu" },
 ];
+// A light's steps, as brightness %; a light on at up to DIM_UPTO % shows as dim.
+const LEVELS = { dim: 25, bright: 100 };
+const DIM_UPTO = 60;
+// Away modes, one at a time: picking one turns the others off, Home turns them all off. When the
+// automations leave more than one on, the widest shows.
+const AWAY = [
+  { key: "home", name: "Home", entity: null },
+  { key: "me", name: "I'm away", entity: "input_boolean.i_m_away_from_home" },
+  { key: "we", name: "We are away", entity: "input_boolean.we_are_away_from_home" },
+  { key: "none", name: "No one home", entity: "input_boolean.no_one_s_home" },
+];
 // The room in plan units (5 cm), as room-3d.js draws it, and the spots' tap areas around their
 // furniture, which stands up to SPOT_H metres.
 const PLAN = [67.1, 89.5];
 const SPOT_H = 1.1;
 const SPOTS = {
-  my_desk: { name: "My desk", rect: [2, 2, 31, 26] },
-  bed: { name: "Bed", rect: [20, 30.5, 45, 28.5] },
-  wife_desk: { name: "Wife's desk", rect: [2, 62.5, 31.5, 25] },
+  my_desk: { name: "My desk", rect: [2, 2, 31, 23] },
+  bed: { name: "Bed", rect: [25, 31.5, 40.5, 26.5] },
+  wife_desk: { name: "Wife's desk", rect: [2, 63, 31.5, 25] },
 };
-// Ceiling lights, where room-3d.js hangs them; they are marked on the floor under them.
-const LIGHT_AT = { "light.b_office_srinesh": [33.5, 12], "light.b_office_nidu": [33.5, 77.5] };
 const AC_AT = [33.5, 84.9];
 const AC_RECT = [24.5, 84, 18, 5];
 // Heights in metres, as room-3d.js builds them: the AC's outlet and box, and where the air lands,
@@ -115,10 +124,12 @@ const swingIcon = (axis) => {
 // A louver mode the plan knows: V/H 0–5.
 const known = (m) => /^[VH][0-5]$/.test(m);
 
-const BULB = "M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2M9 21a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1H9z";
 const ICON = {
   auto: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16m.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>`,
-  bulb: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="${BULB}"/></svg>`,
+  home: `<svg viewBox="0 0 24 24" class="line"><path d="M3 11l9-7 9 7M5 9.5V20h14V9.5M10 20v-5h4v5"/></svg>`,
+  me: `<svg viewBox="0 0 24 24" class="line"><path d="M12 7a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M8 22l1.5-7L7 13l1.5-4h7l1.5 4-2.5 2 1.5 7"/></svg>`,
+  we: `<svg viewBox="0 0 24 24" class="line"><path d="M8 7a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M16 7a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M4 21l1-7-1.5-2 1-3h7M20 21l-1-7 1.5-2-1-3h-7"/></svg>`,
+  none: `<svg viewBox="0 0 24 24" class="line"><path d="M3 11l9-7 9 7M5 9.5V20h14V9.5M10 13h4M9 16.5h6"/></svg>`,
   pump: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3.2s-6 6.6-6 10.8a6 6 0 0 0 12 0c0-4.2-6-10.8-6-10.8m0 15.3a4.5 4.5 0 0 1-4.5-4.5h2a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`,
   power: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M13 3h-2v10h2zm4.83 2.17-1.42 1.42A6.92 6.92 0 0 1 19 12a7 7 0 1 1-11.42-5.42L6.17 5.17A9 9 0 1 0 21 12a8.94 8.94 0 0 0-3.17-6.83"/></svg>`,
 };
@@ -188,7 +199,6 @@ class FrequentCard extends HTMLElement {
     const shown = {
       acOn: this.acOn(),
       spots: Object.keys(SPOTS).filter((k) => states[`switch.air_zones_${k}`]?.state === "on"),
-      lights: Object.fromEntries(LIGHTS.map(({ entity }) => [entity, lightColor(states[entity])])),
     };
     const look = JSON.stringify([box.clientWidth, window.devicePixelRatio, shown]);
     if (look !== this.room3d.look) {
@@ -208,7 +218,7 @@ class FrequentCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    // Only the entities the card shows: a render resets a brightness slider mid-drag.
+    // Only the entities the card shows: a render resets the fan slider mid-drag.
     const key = this.watched().map((id) => {
       const s = hass.states[id];
       return s ? `${s.state}|${s.last_updated}` : "";
@@ -222,7 +232,8 @@ class FrequentCard extends HTMLElement {
   }
 
   watched() {
-    return [AC, STATUS, AUTOMATION, ROOM_TEMP, PUMP, ...LIGHTS.map((l) => l.entity), ...Object.keys(SPOTS).map((k) => `switch.air_zones_${k}`)];
+    return [AC, STATUS, AUTOMATION, ROOM_TEMP, PUMP, ...LIGHTS.map((l) => l.entity), ...AWAY.filter((a) => a.entity).map((a) => a.entity),
+      ...Object.keys(SPOTS).map((k) => `switch.air_zones_${k}`)];
   }
 
   call(domain, service, data) {
@@ -247,7 +258,11 @@ class FrequentCard extends HTMLElement {
         const [v, h] = this.aim();
         return this.aimAt(d.axis === "V" ? (v ? 0 : 3) : v, d.axis === "H" ? (h ? 0 : 3) : h);
       }
-      case "light": return this.call("light", "toggle", { entity_id: d.entity });
+      case "level": return d.level === "off" ? this.call("light", "turn_off", { entity_id: d.entity })
+        : this.call("light", "turn_on", { entity_id: d.entity, brightness_pct: LEVELS[d.level] });
+      // On without a level: light_memory brings each back as it was last set.
+      case "lights": return this.call("light", this.lightsOn() ? "turn_off" : "turn_on", { entity_id: LIGHTS.map((l) => l.entity) });
+      case "away": return this.setAway(d.mode);
     }
   }
 
@@ -306,7 +321,7 @@ class FrequentCard extends HTMLElement {
     if (!drag || ev.pointerId !== drag.id) return;
     this.drag = null;
     if (!drag.moved) {
-      // A tap: the spot, light or AC under the handle gets it.
+      // A tap: the spot or AC under the handle gets it.
       const under = this.shadowRoot.elementsFromPoint(ev.clientX, ev.clientY).find((el) => !el.closest(".handle") && el.closest("[data-action]"));
       if (drag.stale) this.render();
       if (drop && under) this.onClick({ target: under });
@@ -326,8 +341,6 @@ class FrequentCard extends HTMLElement {
     if (t.dataset.action === "fan-speed") {
       this.fanSentAt = Date.now();
       this.setSpeed(t);
-    } else if (t.dataset.action === "brightness") {
-      this.call("light", "turn_on", { entity_id: t.dataset.entity, brightness_pct: Number(t.value) });
     }
   }
 
@@ -366,6 +379,22 @@ class FrequentCard extends HTMLElement {
   ask(title, text, yes, run) {
     this.confirming = { title, text, yes, run };
     this.render();
+  }
+
+  lightsOn() {
+    return LIGHTS.some((l) => this._hass.states[l.entity]?.state === "on");
+  }
+
+  // The away mode showing: the widest one on, else home.
+  away() {
+    return AWAY.findLast((a) => a.entity && this._hass.states[a.entity]?.state === "on")?.key ?? "home";
+  }
+
+  setAway(key) {
+    for (const a of AWAY.filter((m) => m.entity)) {
+      const want = a.key === key ? "on" : "off";
+      if (this._hass.states[a.entity]?.state !== want) this.call("input_boolean", `turn_${want}`, { entity_id: a.entity });
+    }
   }
 
   acOn() {
@@ -426,14 +455,6 @@ class FrequentCard extends HTMLElement {
         ${polygon(outline(view, s.rect, 0, SPOT_H))}
         <text x="${lx.toFixed(2)}" y="${(ly - 1.2).toFixed(2)}">${s.name}</text></g>`;
     }).join("");
-    const lights = LIGHTS.map(({ entity, name }) => {
-      const [x, y] = view.at(LIGHT_AT[entity]).map((n) => +n.toFixed(2));
-      const rgb = lightColor(states[entity]);
-      return `<g class="ceiling ${rgb ? "on" : ""}" data-action="light" data-entity="${entity}" role="button" aria-label="Toggle ${name} light" aria-pressed="${!!rgb}" style="${rgb ? `--glow:rgb(${rgb.join(",")})` : ""}">
-        <circle class="hit" cx="${x}" cy="${y}" r="5.5"/><circle class="badge" cx="${x}" cy="${y}" r="2.6"/>
-        <svg x="${(x - 1.7).toFixed(2)}" y="${(y - 1.7).toFixed(2)}" width="3.4" height="3.4" viewBox="0 0 24 24"><path d="${BULB}"/></svg>
-        <text x="${(x + 3.6).toFixed(2)}" y="${(y + 0.8).toFixed(2)}">${name}</text></g>`;
-    }).join("");
     const air = on ? this.air(fan) : "";
     const ac = outline(view, AC_RECT, AC_Y, AC_TOP);
     const [[, acRight], [acTop, acBottom]] = bounds(ac);
@@ -442,7 +463,6 @@ class FrequentCard extends HTMLElement {
       <svg class="plan" viewBox="0 0 ${PLAN[0]} ${(PLAN[0] / view.aspect).toFixed(2)}" role="img" aria-label="Office plan">
       <rect class="room" x="1" y="1" width="${PLAN[0] - 2}" height="${PLAN[1] - 2}" rx="1.5"/>
       ${spots}
-      ${lights}
       <g class="ac ${on ? "on" : ""}" data-action="power" role="button" aria-label="AC power">${polygon(ac)}
         <text x="${(acRight + 1.5).toFixed(2)}" y="${((acTop + acBottom) / 2 + 1).toFixed(2)}">AC</text></g>
       ${air}
@@ -509,7 +529,7 @@ class FrequentCard extends HTMLElement {
         <section class="plan-wrap"><div class="frame">${this.plan(states)}${this.bar(states)}</div>
           <p class="hint">${states[AUTOMATION]?.state === "on" ? "Tap a spot to cool it, drag the air to aim it — your aim holds for an hour."
             : "Tap a spot to cool it, drag the air to aim it, tap the AC to switch it."}</p></section>
-        <section class="lights">${LIGHTS.map((l) => this.lightHtml(l, states[l.entity])).join("")}</section>
+        <div class="side">${this.lightsHtml(states)}${this.awayHtml()}</div>
       </div>
       ${ask ? `<div class="scrim" data-action="confirm-no"><div class="dialog" data-action="dialog" role="alertdialog" aria-modal="true" aria-label="${escape(ask.title)}">
         <h2>${escape(ask.title)}</h2><p>${escape(ask.text)}</p>
@@ -518,15 +538,31 @@ class FrequentCard extends HTMLElement {
     this.drawRoom();
   }
 
-  lightHtml(l, st) {
-    const on = st?.state === "on";
-    const pct = on ? Math.round(((st.attributes.brightness ?? 255) / 255) * 100) : 0;
-    const glow = on ? `rgb(${lightColor(st).join(",")})` : "";
-    return `<div class="light ${on ? "on" : ""} ${st && st.state !== "unavailable" ? "" : "gone"}" style="${glow ? `--glow:${glow}` : ""}">
-      <button data-action="light" data-entity="${l.entity}" aria-label="Toggle ${l.name}">
-        <i>${ICON.bulb}</i><b>${l.name}</b><small>${on ? `${pct}%` : st?.state === "unavailable" ? "Unavailable" : "Off"}</small></button>
-      <input type="range" min="1" max="100" value="${pct || 1}" data-action="brightness" data-entity="${l.entity}" aria-label="${l.name} brightness" ${on ? "" : "disabled"}>
-    </div>`;
+  // The office lights in one panel: each light off, dim or bright, and both on or off at once.
+  lightsHtml(states) {
+    const rows = LIGHTS.map(({ entity, name }) => {
+      const st = states[entity];
+      const gone = !st || st.state === "unavailable";
+      const pct = st?.state === "on" ? Math.round(((st.attributes.brightness ?? 255) / 255) * 100) : 0;
+      const level = !pct ? "off" : pct <= DIM_UPTO ? "dim" : "bright";
+      const rgb = lightColor(st);
+      const steps = ["off", "dim", "bright"].map((k) => `<button class="${k} ${k === level ? "sel" : ""}" data-action="level" data-entity="${entity}" data-level="${k}"
+        aria-pressed="${k === level}" ${gone ? "disabled" : ""}>${k[0].toUpperCase() + k.slice(1)}</button>`).join("");
+      return `<div class="row ${level} ${gone ? "gone" : ""}" style="${rgb ? `--glow:rgb(${rgb.join(",")})` : ""}">
+        <div class="name"><i></i><b>${name}</b><small>${gone ? "Unavailable" : pct ? `${pct}%` : "Off"}</small></div>
+        <div class="steps" role="group" aria-label="${name}">${steps}</div></div>`;
+    }).join("");
+    const on = LIGHTS.filter((l) => states[l.entity]?.state === "on").map((l) => l.name);
+    return `<section class="card lights ${on.length ? "on" : ""}">
+      <div class="card-head"><div><h2>Office lights</h2><small>${on.length ? `${on.join(" and ")} on` : "All off"}</small></div>
+        <button class="power ${on.length ? "warm" : ""}" data-action="lights" aria-label="All office lights">${ICON.power}</button></div>
+      ${rows}</section>`;
+  }
+
+  awayHtml() {
+    const away = this.away();
+    return `<section class="card away" role="radiogroup" aria-label="Away mode">${AWAY.map((a) => `<button class="mode ${a.key} ${a.key === away ? "sel" : ""}"
+      data-action="away" data-mode="${a.key}" role="radio" aria-checked="${a.key === away}"><i>${ICON[a.key]}</i><b>${a.name}</b><span class="dot"></span></button>`).join("")}</section>`;
   }
 }
 
@@ -542,7 +578,7 @@ const CSS = `
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
   button:disabled { opacity: .35; cursor: default; }
   .page { max-width: 1180px; margin: 0 auto; padding: 20px 16px 32px; display: grid; gap: 14px;
-    grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "plan" "lights"; }
+    grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "plan" "side"; }
   header { grid-area: head; display: flex; justify-content: space-between; align-items: flex-start; }
   h1 { margin: 0; font-size: 44px; font-weight: 300; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; }
   h1 small { font-size: 13px; color: var(--muted); letter-spacing: 0; margin-left: 8px; font-weight: 400; }
@@ -569,17 +605,8 @@ const CSS = `
   .room { fill: rgba(255,255,255,.015); stroke: #39404a; stroke-width: .6; }
   .solid .room { display: none; }
   .spot polygon { fill: rgba(124,199,255,0); stroke: rgba(255,255,255,.07); stroke-width: .3; stroke-dasharray: 1.2 1; stroke-linejoin: round; transition: fill .3s, stroke .3s; }
-  /* With the room drawn, the furniture itself lights up; the outlines are only for the flat plan. */
+  /* With the room drawn, the furniture itself turns from grey to colour; the outlines are only for the flat plan. */
   .solid .spot polygon { stroke: none; }
-  .ceiling { cursor: pointer; }
-  .ceiling .hit { fill: transparent; }
-  .ceiling .badge { fill: rgba(13,15,17,.72); stroke: rgba(255,255,255,.18); stroke-width: .25; transition: fill .3s; }
-  .ceiling path { fill: var(--muted); pointer-events: none; }
-  .ceiling.on .badge { fill: var(--glow); stroke: none; filter: drop-shadow(0 0 1.5px var(--glow)); }
-  .ceiling.on path { fill: #111; }
-  .ceiling text { fill: var(--muted); font-size: 2.2px; pointer-events: none;
-    paint-order: stroke; stroke: rgba(13,15,17,.85); stroke-width: .8px; stroke-linejoin: round; }
-  .ceiling.on text { fill: var(--glow); }
   .spot text, .ac text { fill: var(--muted); font-size: 2.6px; font-weight: 500; letter-spacing: .02em; pointer-events: none;
     paint-order: stroke; stroke: rgba(13,15,17,.85); stroke-width: .8px; stroke-linejoin: round; }
   .ac text { font-size: 2.2px; }
@@ -630,20 +657,43 @@ const CSS = `
   .ticks span.sel { color: var(--cool); }
   .chip { height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 13px; }
   .chip.sel { color: #0d0f11; background: var(--cool); border-color: var(--cool); }
-  .lights { grid-area: lights; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .light { background: var(--glass); border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: grid; gap: 10px; transition: box-shadow .3s, border-color .3s; }
-  .light button { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; text-align: left; align-items: center; }
-  .light i { grid-row: span 2; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: #23272d; color: var(--muted); }
-  .light i svg { width: 22px; }
-  .light small { color: var(--muted); }
-  .light.on { border-color: color-mix(in srgb, var(--glow) 45%, transparent); box-shadow: 0 0 32px -8px var(--glow); }
-  .light.on i { background: var(--glow); color: #111; }
-  .light.gone { opacity: .45; }
-  .light input { width: 100%; accent-color: var(--warm); }
+  .side { grid-area: side; display: grid; gap: 14px; align-content: start; }
+  .card { background: var(--glass); border: 1px solid var(--line); border-radius: 20px; }
+  .lights { position: relative; overflow: hidden; padding: 18px; display: grid; gap: 18px; transition: box-shadow .3s; }
+  .lights.on { box-shadow: 0 24px 60px -28px rgba(255,181,77,.5); }
+  .lights.on::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(80% 60% at 100% 0%, rgba(255,181,77,.14), transparent 70%); }
+  .card-head { position: relative; display: flex; justify-content: space-between; align-items: center; }
+  .card-head h2 { margin: 0; font-size: 18px; font-weight: 500; }
+  .card-head small { color: var(--muted); font-size: 13px; }
+  .power.warm { color: #14110d; background: var(--warm); border-color: var(--warm); box-shadow: 0 0 24px rgba(255,181,77,.4); }
+  .row { position: relative; display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .row .name { display: flex; align-items: center; gap: 10px; }
+  .row .name i { width: 10px; height: 10px; border-radius: 50%; background: #3a4048; transition: background .3s, box-shadow .3s; }
+  .row:not(.off) .name i { background: var(--glow); box-shadow: 0 0 8px var(--glow); }
+  .row.bright .name i { box-shadow: 0 0 14px var(--glow); }
+  .row .name b { flex: 1; font-weight: 500; font-size: 15px; }
+  .row .name small { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .row:not(.off) .name small { color: var(--glow); }
+  .row.gone { opacity: .45; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; border-radius: 14px; background: #121418; border: 1px solid var(--line); }
+  .steps button { height: 40px; border-radius: 10px; color: var(--muted); font-weight: 500; transition: background .2s, color .2s; }
+  .steps .off.sel { background: #2a2f36; color: var(--ink); }
+  .steps .dim.sel { background: color-mix(in srgb, var(--glow) 45%, #121418); color: #fff; }
+  .steps .bright.sel { background: var(--glow); color: #14110d; box-shadow: 0 6px 20px -8px var(--glow); }
+  .away { padding: 6px; display: grid; gap: 2px; }
+  .mode { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; text-align: left; --c: var(--cool); transition: background .2s; }
+  .mode.me { --c: var(--warm); } .mode.we { --c: #ff96be; } .mode.none { --c: #ff6e6e; }
+  .mode i { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: #23272d; color: var(--muted); transition: background .2s, color .2s; }
+  .mode .line { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .mode b { flex: 1; font-weight: 500; font-size: 15px; }
+  .mode .dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #3a4048; display: grid; place-items: center; }
+  .mode.sel { background: color-mix(in srgb, var(--c) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent); }
+  .mode.sel i { background: var(--c); color: #14110d; }
+  .mode.sel .dot { border-color: var(--c); }
+  .mode.sel .dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
   @media (min-width: 900px) {
     .page { max-width: 1040px; padding: 32px 32px 40px; gap: 18px; align-items: start;
-      grid-template-columns: min(calc((100dvh - 330px) * var(--aspect)), 60%) minmax(260px, 1fr); grid-template-areas: "head head" "plan lights"; }
-    .lights { grid-template-columns: 1fr; }
+      grid-template-columns: min(calc((100dvh - 330px) * var(--aspect)), 60%) minmax(260px, 1fr); grid-template-areas: "head head" "plan side"; }
     h1 { font-size: 56px; }
   }`;
 

@@ -27,13 +27,12 @@ const C = {
 const CHAIRS = { slate: [0x3c4656, 0x4a5568], mustard: [0xb9822f, 0xcf9842] };
 const EDGE = 0x120d09;
 const AC_Y = 2.05;
-const CEILING_Y = 2.6;
-// An active spot's furniture: tinted toward the air's colour and lit from within.
+// The air's colour, for the AC's strip and the pool under an active spot.
 const COOL = 0x7cc7ff;
 
 // The camera, tilted down toward the room's middle from the side `yaw` turns to: 0 is from the AC's
-// wall, 180 from my desk's.
-const VIEW = { yaw: 180, elevation: 56, fov: 30, distance: 10 };
+// wall, 180 from my desk's. Steep, so the chairs don't stand in front of the bed.
+const VIEW = { yaw: 180, elevation: 70, fov: 30, distance: 10 };
 
 const materials = new Map();
 const material = (color, glow = 0) => {
@@ -43,20 +42,20 @@ const material = (color, glow = 0) => {
   }
   return materials.get(key);
 };
-const glowing = new Map();
-const glowMaterial = (m) => {
-  if (!glowing.has(m)) {
+// An idle spot's furniture: its colour drained to a dark grey, so only an active spot is in colour.
+const greys = new Map();
+const greyMaterial = (m) => {
+  if (!greys.has(m)) {
     const g = m.clone();
-    g.color.lerp(new THREE.Color(COOL), 0.25);
-    g.emissive.set(COOL);
-    g.emissiveIntensity = 0.12;
-    glowing.set(m, g);
+    const l = g.color.r * 0.3 + g.color.g * 0.59 + g.color.b * 0.11;
+    g.color.setRGB(l * 0.2 + 0.03, l * 0.2 + 0.034, l * 0.2 + 0.042);
+    greys.set(m, g);
   }
-  return glowing.get(m);
+  return greys.get(m);
 };
 const lines = new Map();
 const lineMaterial = (color) => {
-  if (!lines.has(color)) lines.set(color, new THREE.LineBasicMaterial({ color, transparent: color !== COOL, opacity: color === COOL ? 1 : 0.35 }));
+  if (!lines.has(color)) lines.set(color, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.35 }));
   return lines.get(color);
 };
 
@@ -204,18 +203,17 @@ const MODELS = {
 };
 
 // The room's furniture: type, centre (plan units), size in metres [w, d, h], turn in degrees, the
-// spot it belongs to and, for a chair, its fabric. Desks stand against the top and bottom walls, the
-// bed against the right. The bed's head is at its -z, so 90° puts the pillows at the right end.
+// spot it belongs to and, for a chair, its fabric. Desks stand against the top and bottom walls with
+// their chairs pushed in, the bed against the right, a little short of its real 2.2 m so the floor
+// shows around it. The bed's head is at its -z, so 90° puts the pillows at the right end.
 export const FURNITURE = [
   { type: "desk", at: [17, 8.5], size: [1.5, 0.65, 0.75], rotation: 0, spot: "my_desk" },
-  { type: "office_chair", at: [17, 22], size: [0.6, 0.6, 1.05], rotation: 180, spot: "my_desk", fabric: "slate" },
+  { type: "office_chair", at: [17, 18.5], size: [0.6, 0.6, 1.05], rotation: 180, spot: "my_desk", fabric: "slate" },
   { type: "desk", at: [13.5, 81.5], size: [1.1, 0.6, 0.75], rotation: 180, spot: "wife_desk" },
-  { type: "office_chair", at: [13.5, 68.5], size: [0.6, 0.6, 1.05], rotation: 0, spot: "wife_desk", fabric: "mustard" },
-  { type: "bed", at: [43.1, 44.7], size: [1.3, 2.2, 0.9], rotation: 90, spot: "bed" },
+  { type: "office_chair", at: [13.5, 72], size: [0.6, 0.6, 1.05], rotation: 0, spot: "wife_desk", fabric: "mustard" },
+  { type: "bed", at: [45.1, 44.7], size: [1.3, 2.0, 0.85], rotation: 90, spot: "bed" },
   { type: "ac_unit", at: [33.5, 86.8], size: [0.9, 0.22, 0.3], rotation: 180, ac: true },
 ];
-// The ceiling lights: across the room's middle, set in from the top and bottom walls.
-export const CEILING_LIGHTS = { "light.b_office_srinesh": [33.5, 12], "light.b_office_nidu": [33.5, 77.5] };
 
 // A soft round glow, drawn once and shared by every halo.
 let haloTexture;
@@ -281,7 +279,7 @@ const planks = () => {
 
 /**
  * The room on a canvas: build once, then `draw(width, look)` whenever the size or what it shows
- * changes. `look` = { acOn, spots: the spots being cooled, lights: { entity: [r, g, b] | null } }.
+ * changes. `look` = { acOn, spots: the spots being cooled }.
  * The picture is `aspect` wide to 1 tall; `at` and `floor` place plan points on it.
  */
 export class Room3D {
@@ -363,19 +361,6 @@ export class Room3D {
       }
       this.scene.add(group);
     }
-    // The ceiling is cut away with the walls, and a fitting left floating at its height would show
-    // far from where it hangs, so a light is only its light: a lamp under the ceiling and a pool of
-    // its colour on the floor below. The card marks where it hangs.
-    this.lights = {};
-    for (const [entity, [x, z]] of Object.entries(CEILING_LIGHTS)) {
-      const pool = haloMesh(2.4, 2.4, 0.015);
-      pool.position.set(x * UNIT, 0, z * UNIT);
-      pool.material.opacity = 0.5;
-      const lamp = new THREE.PointLight(0xffffff, 0, 6, 1.2);
-      lamp.position.set(x * UNIT, CEILING_Y - 0.3, z * UNIT);
-      this.scene.add(pool, lamp);
-      this.lights[entity] = { pool, lamp };
-    }
   }
 
   // Frames the room tightly: every solid part's vertices are measured on a square view (a cut wall's
@@ -417,7 +402,7 @@ export class Room3D {
     return [p.x / UNIT, p.z / UNIT];
   }
 
-  draw(width, { acOn, spots = [], lights = {} }) {
+  draw(width, { acOn, spots = [] }) {
     const height = Math.round(width / this.aspect);
     this.renderer.setPixelRatio(window.devicePixelRatio || 1);
     this.renderer.setSize(width, height, false);
@@ -425,20 +410,9 @@ export class Room3D {
     for (const [key, spot] of Object.entries(this.spots)) {
       const on = spots.includes(key);
       for (const [o, m] of spot.parts) {
-        if (o.isLineSegments) o.material = on ? lineMaterial(COOL) : m;
-        else o.material = on ? (Array.isArray(m) ? m.map(glowMaterial) : glowMaterial(m)) : m;
+        if (!o.isLineSegments) o.material = on ? m : Array.isArray(m) ? m.map(greyMaterial) : greyMaterial(m);
       }
       for (const h of spot.halos) h.visible = on;
-    }
-    for (const [entity, { pool, lamp }] of Object.entries(this.lights)) {
-      const rgb = lights[entity];
-      pool.visible = !!rgb;
-      lamp.intensity = rgb ? 5 : 0;
-      if (rgb) {
-        const color = new THREE.Color().setRGB(...rgb.map((v) => v / 255), THREE.SRGBColorSpace);
-        pool.material.color.copy(color);
-        lamp.color.copy(color);
-      }
     }
     this.renderer.render(this.scene, this.camera);
   }
