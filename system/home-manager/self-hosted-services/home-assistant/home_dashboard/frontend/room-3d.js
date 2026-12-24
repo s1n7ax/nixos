@@ -17,16 +17,16 @@ const WALL_H = 2.6;
 // slope up from it to full height at the far wall.
 const CUT_H = 0.3;
 
-// Colours after NeonPlan's Homely look: wood, paint and fabric, with off-white walls and pale ash desk
-// tops so the room doesn't read orange.
+// A fresh, bright palette: mint walls with a deeper accent wall behind the AC, light birch, white
+// desks with coloured drawers, fabric in coral, teal and ocean blue, and an indigo rug.
 const C = {
-  ash: 0xb3ada3, ashTop: 0xcdc8bf, walnut: 0x5e3e2b, walnutTop: 0x6f4a33,
-  white: 0xd9d4ca, whiteTop: 0xefebe3, metal: 0x8b929b, dark: 0x22262c, screen: 0x0f1622,
-  duvet: 0x3f8a8c, duvetTop: 0x4fa3a3, paint: 0xeeece8, cap: 0x2b2f36,
+  birch: 0xd9c3a0, birchTop: 0xead8b8, white: 0xe9ecee, whiteTop: 0xffffff, metal: 0x9aa4ae,
+  dark: 0x262b33, screen: 0x1d3b5c, duvet: 0x1f8fb0, duvetTop: 0x2cb3d6, paint: 0xc4f1dd,
+  accent: 0x7fd8bd, cap: 0x2f3a40, rug: 0x8a90d8, rugEdge: 0xf3f0ff, pot: 0xe9785a, leaf: 0x4cc46f,
 };
-// A chair's fabric, one colour per chair.
-const CHAIRS = { slate: [0x3c4656, 0x4a5568], mustard: [0xb9822f, 0xcf9842] };
-const EDGE = 0x120d09;
+// A chair's fabric and its desk's drawers, one colour per chair.
+const CHAIRS = { slate: [0x2a9d8f, 0x3cbfae], mustard: [0xf2836b, 0xff9f87] };
+const EDGE = 0x1b2a2e;
 const AC_Y = 2.05;
 // The air's colour, for the AC's strip and the pool under an active spot.
 const COOL = 0x7cc7ff;
@@ -43,13 +43,13 @@ const material = (color, glow = 0) => {
   }
   return materials.get(key);
 };
-// An idle spot's furniture: its colour drained to a dark grey, so only an active spot is in colour.
+// An idle spot's furniture: its colour drained to a soft cool grey, so only an active spot is in colour.
 const greys = new Map();
 const greyMaterial = (m) => {
   if (!greys.has(m)) {
     const g = m.clone();
     const l = g.color.r * 0.3 + g.color.g * 0.59 + g.color.b * 0.11;
-    g.color.setRGB(l * 0.2 + 0.03, l * 0.2 + 0.034, l * 0.2 + 0.042);
+    g.color.setRGB(l * 0.45 + 0.12, l * 0.45 + 0.13, l * 0.45 + 0.15);
     greys.set(m, g);
   }
   return greys.get(m);
@@ -147,11 +147,11 @@ const MODELS = {
     const x0 = -w / 2;
     const x1 = w / 2;
     const frame = Math.min(0.32, h * 0.36);
-    legs(b, w, d, 0.08, 0.06, 0.03, C.walnut, true);
-    b.box(x0, x1, 0.08, frame, z0 + 0.06, z1, C.walnut, C.walnutTop, EDGE);
+    legs(b, w, d, 0.08, 0.06, 0.03, C.birch, true);
+    b.box(x0, x1, 0.08, frame, z0 + 0.06, z1, C.birch, C.birchTop, EDGE);
     b.pad(x0 + 0.03, x1 - 0.03, frame, frame + 0.2, z0 + 0.08, z1 - 0.03, C.white, C.whiteTop, 0.03);
-    b.box(x0, x1, 0.08, h - 0.05, z0, z0 + 0.07, C.walnut, C.walnutTop, EDGE);
-    b.box(x0, x1, h - 0.05, h, z0, z0 + 0.09, C.walnut, C.walnutTop, EDGE);
+    b.box(x0, x1, 0.08, h - 0.05, z0, z0 + 0.07, C.birch, C.birchTop, EDGE);
+    b.box(x0, x1, h - 0.05, h, z0, z0 + 0.09, C.birch, C.birchTop, EDGE);
     // duvet over the lower two thirds with a folded-back edge, puffy pillows at the head
     const top = frame + 0.2;
     const fold = z0 + (d - 0.1) * 0.36;
@@ -169,13 +169,14 @@ const MODELS = {
     }
   },
 
-  desk(b, w, d, h) {
+  desk(b, w, d, h, drawer = "slate") {
     const x0 = -w / 2;
     const x1 = w / 2;
-    b.box(x0, x1, h - 0.035, h, -d / 2, d / 2, C.ash, C.ashTop, EDGE);
+    const [front, frontTop] = CHAIRS[drawer];
+    b.box(x0, x1, h - 0.035, h, -d / 2, d / 2, C.white, C.whiteTop, EDGE);
     b.box(x0, x0 + 0.03, 0, h - 0.035, -d / 2 + 0.03, d / 2 - 0.03, C.metal);
     const dw = Math.min(0.42, w * 0.32);
-    b.box(x1 - dw, x1, 0, h - 0.035, -d / 2 + 0.03, d / 2 - 0.02, C.white, C.whiteTop, EDGE);
+    b.box(x1 - dw, x1, 0, h - 0.035, -d / 2 + 0.03, d / 2 - 0.02, front, frontTop, EDGE);
     // screen, its face faintly lit
     b.box(-0.3, 0.3, h + 0.08, h + 0.42, -d / 2 + 0.08, -d / 2 + 0.11, C.dark, C.dark, EDGE);
     b.box(-0.28, 0.28, h + 0.1, h + 0.4, -d / 2 + 0.11, -d / 2 + 0.112, C.screen);
@@ -195,6 +196,21 @@ const MODELS = {
     b.box(-0.03, 0.03, 0.5, 0.62, -r * 0.72, -r * 0.62, C.metal);
   },
 
+  // A potted plant: a tapered pot and a low-poly crown of leaves.
+  plant(b, w, d, h) {
+    const r = Math.min(w, d) / 2;
+    b.loft([-r * 0.7, r * 0.7, -r * 0.7, r * 0.7], [-r, r, -r, r], 0, h * 0.35, C.pot);
+    for (const [x, y, z, s] of [[0, 0.62, 0, 1], [-0.35, 0.5, 0.2, 0.75], [0.35, 0.52, -0.15, 0.8], [0.1, 0.85, 0.1, 0.7]]) {
+      b.add(new THREE.IcosahedronGeometry(r * 1.1 * s, 0).translate(x * r * 2, h * y, z * r * 2), C.leaf, C.leaf);
+    }
+  },
+
+  // A flat rug with a pale border.
+  rug(b, w, d) {
+    b.box(-w / 2, w / 2, 0.002, 0.012, -d / 2, d / 2, C.rugEdge);
+    b.box(-w / 2 + 0.08, w / 2 - 0.08, 0.012, 0.016, -d / 2 + 0.08, d / 2 - 0.08, C.rug);
+  },
+
   ac_unit(b, w, d, h) {
     const y0 = AC_Y;
     b.box(-w / 2, w / 2, y0 + 0.07, y0 + h, -d / 2, d / 2, C.white, C.whiteTop, EDGE);
@@ -208,9 +224,11 @@ const MODELS = {
 // their chairs pushed in, the bed against the right, a little short of its real 2.2 m so the floor
 // shows around it. The bed's head is at its -z, so 90° puts the pillows at the right end.
 export const FURNITURE = [
-  { type: "desk", at: [17, 8.5], size: [1.5, 0.65, 0.75], rotation: 0, spot: "my_desk" },
+  { type: "rug", at: [13, 45], size: [1.1, 1.6, 0.02], rotation: 0 },
+  { type: "plant", at: [61, 82], size: [0.4, 0.4, 0.9], rotation: 0 },
+  { type: "desk", at: [17, 8.5], size: [1.5, 0.65, 0.75], rotation: 0, spot: "my_desk", fabric: "slate" },
   { type: "office_chair", at: [17, 18.5], size: [0.6, 0.6, 1.05], rotation: 180, spot: "my_desk", fabric: "slate" },
-  { type: "desk", at: [13.5, 81.5], size: [1.1, 0.6, 0.75], rotation: 180, spot: "wife_desk" },
+  { type: "desk", at: [13.5, 81.5], size: [1.1, 0.6, 0.75], rotation: 180, spot: "wife_desk", fabric: "mustard" },
   { type: "office_chair", at: [13.5, 72], size: [0.6, 0.6, 1.05], rotation: 0, spot: "wife_desk", fabric: "mustard" },
   { type: "bed", at: [45.1, 44.7], size: [1.3, 2.0, 0.85], rotation: 90, spot: "bed" },
   { type: "ac_unit", at: [33.5, 86.8], size: [0.9, 0.22, 0.3], rotation: 180, ac: true },
@@ -241,7 +259,7 @@ const haloMesh = (w, d, y) => {
   return mesh;
 };
 
-// Oak planks running across the room, each a slightly different shade, drawn once; the rows wrap
+// Birch planks running across the room, each a slightly different shade, drawn once; the rows wrap
 // around so the boards tile without a seam.
 const PLANKS_M = 1.6;
 const planks = () => {
@@ -258,16 +276,16 @@ const planks = () => {
     const start = rand() * size;
     for (let x = start; x < start + size;) {
       const len = Math.min(170 + rand() * 230, start + size - x);
-      const shade = `hsl(${30 + rand() * 4}, ${15 + rand() * 5}%, ${38 + rand() * 5}%)`;
+      const shade = `hsl(${38 + rand() * 5}, ${26 + rand() * 6}%, ${70 + rand() * 6}%)`;
       for (const at of [x, x - size]) {
         g.fillStyle = shade;
         g.fillRect(at, y, len, h);
-        g.fillStyle = "rgba(0,0,0,.3)";
+        g.fillStyle = "rgba(90,60,30,.25)";
         g.fillRect(at, y, 1.5, h);
       }
       x += len;
     }
-    g.fillStyle = "rgba(0,0,0,.35)";
+    g.fillStyle = "rgba(90,60,30,.3)";
     g.fillRect(0, y, size, 1.5);
   }
   const t = new THREE.CanvasTexture(c);
@@ -289,8 +307,8 @@ export class Room3D {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1;
     this.canvas = this.renderer.domElement;
     this.scene = new THREE.Scene();
     const [w, d] = ROOM;
@@ -299,9 +317,9 @@ export class Room3D {
     this.camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 0.5, 40);
     this.camera.position.copy(target).add(new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el)).multiplyScalar(VIEW.distance));
     this.camera.lookAt(target);
-    this.scene.add(new THREE.HemisphereLight(0xfff8f0, 0x24221f, 1.5));
+    this.scene.add(new THREE.HemisphereLight(0xf2fbff, 0x3a3328, 1.7));
     // High over the camera's left shoulder, so every piece throws a soft shadow away and to the right.
-    const sun = new THREE.DirectionalLight(0xfff2e4, 2.2);
+    const sun = new THREE.DirectionalLight(0xfff6ea, 2.4);
     sun.position.copy(this.camera.position).setY(7).add(new THREE.Vector3(-2.5, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
     sun.target.position.set(w / 2, 0, d / 2);
     sun.castShadow = true;
@@ -331,7 +349,7 @@ export class Room3D {
     const doorH = 2.05;
     const [front, back] = near === 0 ? [[0, WALL], [d - WALL, d]] : [[d - WALL, d], [0, WALL]];
     b.box(WALL, w - WALL, 0, CUT_H, ...front, C.paint, C.cap, EDGE);
-    b.box(WALL, w - WALL, 0, WALL_H, ...back, C.paint, C.cap, EDGE);
+    b.box(WALL, w - WALL, 0, WALL_H, ...back, C.accent, C.cap, EDGE);
     wall(0, WALL, 0, d);
     wall(w - WALL, w, 0, door[0]);
     wall(w - WALL, w, door[0], door[1], doorH);
