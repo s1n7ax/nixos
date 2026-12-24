@@ -17,19 +17,25 @@ const WALL_H = 2.6;
 // slope up from it to full height at the far wall.
 const CUT_H = 0.3;
 
-// A fresh, bright palette: mint walls with a deeper accent wall behind the AC, light birch, white
-// desks with coloured drawers, fabric in coral, teal and ocean blue, and an indigo rug.
+// Catppuccin Mocha, like the rest of the card: pale text-blue walls with a lavender one behind the
+// AC, a slate floor, rosewater desks, a blue duvet, a mauve rug and a green plant.
+const M = {
+  rosewater: 0xf5e0dc, flamingo: 0xf2cdcd, pink: 0xf5c2e7, mauve: 0xcba6f7, peach: 0xfab387,
+  green: 0xa6e3a1, sapphire: 0x74c7ec, sky: 0x89dceb, blue: 0x89b4fa, lavender: 0xb4befe,
+  text: 0xcdd6f4, overlay2: 0x9399b2, overlay1: 0x7f849c, overlay0: 0x6c7086, surface2: 0x585b70,
+  surface1: 0x45475a, surface0: 0x313244, base: 0x1e1e2e, mantle: 0x181825, crust: 0x11111b,
+};
 const C = {
-  birch: 0xd9c3a0, birchTop: 0xead8b8, white: 0xe9ecee, whiteTop: 0xffffff, metal: 0x9aa4ae,
-  dark: 0x262b33, screen: 0x1d3b5c, duvet: 0x1f8fb0, duvetTop: 0x2cb3d6, paint: 0xc4f1dd,
-  accent: 0x7fd8bd, cap: 0x2f3a40, rug: 0x8a90d8, rugEdge: 0xf3f0ff, pot: 0xe9785a, leaf: 0x4cc46f,
+  frame: M.surface2, frameTop: M.overlay0, white: M.rosewater, whiteTop: M.rosewater, metal: M.overlay2,
+  dark: M.mantle, screen: M.base, duvet: M.blue, duvetTop: M.lavender, paint: M.text, accent: M.lavender,
+  cap: M.crust, rug: M.mauve, rugEdge: M.rosewater, pot: M.peach, leaf: M.green, sheet: M.text,
 };
 // A chair's fabric and its desk's drawers, one colour per chair.
-const CHAIRS = { slate: [0x2a9d8f, 0x3cbfae], mustard: [0xf2836b, 0xff9f87] };
-const EDGE = 0x1b2a2e;
+const CHAIRS = { sapphire: [M.sapphire, M.sky], pink: [M.pink, M.flamingo] };
+const EDGE = M.crust;
 const AC_Y = 2.05;
 // The air's colour, for the AC's strip and the pool under an active spot.
-const COOL = 0x7cc7ff;
+const COOL = M.sapphire;
 
 // The camera, tilted down toward the room's middle from the side `yaw` turns to: 0 is from the AC's
 // wall, 180 from my desk's. Steep, so the chairs don't stand in front of the bed.
@@ -43,13 +49,15 @@ const material = (color, glow = 0) => {
   }
   return materials.get(key);
 };
-// An idle spot's furniture: its colour drained to a soft cool grey, so only an active spot is in colour.
+// An idle spot's furniture: its colour drained to Mocha's greys, surface1 for dark parts up to
+// overlay1 for light ones, so only an active spot is in colour.
 const greys = new Map();
+const [greyLow, greyHigh] = [new THREE.Color(M.surface1), new THREE.Color(M.overlay1)];
 const greyMaterial = (m) => {
   if (!greys.has(m)) {
     const g = m.clone();
     const l = g.color.r * 0.3 + g.color.g * 0.59 + g.color.b * 0.11;
-    g.color.setRGB(l * 0.45 + 0.12, l * 0.45 + 0.13, l * 0.45 + 0.15);
+    g.color.copy(greyLow).lerp(greyHigh, Math.min(1, l * 1.4));
     greys.set(m, g);
   }
   return greys.get(m);
@@ -147,16 +155,16 @@ const MODELS = {
     const x0 = -w / 2;
     const x1 = w / 2;
     const frame = Math.min(0.32, h * 0.36);
-    legs(b, w, d, 0.08, 0.06, 0.03, C.birch, true);
-    b.box(x0, x1, 0.08, frame, z0 + 0.06, z1, C.birch, C.birchTop, EDGE);
-    b.pad(x0 + 0.03, x1 - 0.03, frame, frame + 0.2, z0 + 0.08, z1 - 0.03, C.white, C.whiteTop, 0.03);
-    b.box(x0, x1, 0.08, h - 0.05, z0, z0 + 0.07, C.birch, C.birchTop, EDGE);
-    b.box(x0, x1, h - 0.05, h, z0, z0 + 0.09, C.birch, C.birchTop, EDGE);
+    legs(b, w, d, 0.08, 0.06, 0.03, C.frame, true);
+    b.box(x0, x1, 0.08, frame, z0 + 0.06, z1, C.frame, C.frameTop, EDGE);
+    b.pad(x0 + 0.03, x1 - 0.03, frame, frame + 0.2, z0 + 0.08, z1 - 0.03, C.sheet, C.sheet, 0.03);
+    b.box(x0, x1, 0.08, h - 0.05, z0, z0 + 0.07, C.frame, C.frameTop, EDGE);
+    b.box(x0, x1, h - 0.05, h, z0, z0 + 0.09, C.frame, C.frameTop, EDGE);
     // duvet over the lower two thirds with a folded-back edge, puffy pillows at the head
     const top = frame + 0.2;
     const fold = z0 + (d - 0.1) * 0.36;
     b.pad(x0 + 0.01, x1 - 0.01, top - 0.1, top + 0.05, fold, z1 - 0.01, C.duvet, C.duvetTop, 0.025, EDGE);
-    b.lyingCyl("x", 0, fold + 0.05, top - 0.02, top + 0.09, w - 0.02, 0.1, C.whiteTop, C.whiteTop, 8);
+    b.lyingCyl("x", 0, fold + 0.05, top - 0.02, top + 0.09, w - 0.02, 0.1, C.sheet, C.sheet, 8);
     const pillows = w > 1.2 ? 2 : 1;
     const pw = (w - 0.2) / pillows;
     for (let i = 0; i < pillows; i++) {
@@ -164,12 +172,12 @@ const MODELS = {
       const pz = z0 + 0.12;
       const pd = Math.min(0.42, d * 0.2);
       const k = 0.1;
-      b.loft([px + 0.03 + k, px + pw - 0.03 - k, pz + k * 0.5, pz + pd - k * 0.5], [px + 0.03, px + pw - 0.03, pz, pz + pd], top, top + 0.06, C.whiteTop);
-      b.loft([px + 0.03, px + pw - 0.03, pz, pz + pd], [px + 0.03 + k, px + pw - 0.03 - k, pz + k * 0.5, pz + pd - k * 0.5], top + 0.06, top + 0.12, C.whiteTop, C.whiteTop, EDGE);
+      b.loft([px + 0.03 + k, px + pw - 0.03 - k, pz + k * 0.5, pz + pd - k * 0.5], [px + 0.03, px + pw - 0.03, pz, pz + pd], top, top + 0.06, C.sheet);
+      b.loft([px + 0.03, px + pw - 0.03, pz, pz + pd], [px + 0.03 + k, px + pw - 0.03 - k, pz + k * 0.5, pz + pd - k * 0.5], top + 0.06, top + 0.12, C.sheet, C.sheet, EDGE);
     }
   },
 
-  desk(b, w, d, h, drawer = "slate") {
+  desk(b, w, d, h, drawer = "sapphire") {
     const x0 = -w / 2;
     const x1 = w / 2;
     const [front, frontTop] = CHAIRS[drawer];
@@ -183,7 +191,7 @@ const MODELS = {
     b.box(-0.03, 0.03, h, h + 0.1, -d / 2 + 0.09, -d / 2 + 0.13, C.metal);
   },
 
-  office_chair(b, w, d, h, fabric = "slate") {
+  office_chair(b, w, d, h, fabric = "sapphire") {
     const [cloth, clothTop] = CHAIRS[fabric];
     const r = Math.min(w, d) / 2;
     // five-star base as two crossed bars and a hub, gas lift, seat and back
@@ -213,8 +221,8 @@ const MODELS = {
 
   ac_unit(b, w, d, h) {
     const y0 = AC_Y;
-    b.box(-w / 2, w / 2, y0 + 0.07, y0 + h, -d / 2, d / 2, C.white, C.whiteTop, EDGE);
-    b.box(-w / 2, w / 2, y0, y0 + 0.07, -d / 2, d / 2 - 0.05, C.white, C.white, EDGE);
+    b.box(-w / 2, w / 2, y0 + 0.07, y0 + h, -d / 2, d / 2, M.text, M.text, EDGE);
+    b.box(-w / 2, w / 2, y0, y0 + 0.07, -d / 2, d / 2 - 0.05, M.text, M.text, EDGE);
     b.box(-w / 2 + 0.04, w / 2 - 0.04, y0 + 0.012, y0 + 0.06, d / 2 - 0.05, d / 2 - 0.02, C.dark);
   },
 };
@@ -226,10 +234,10 @@ const MODELS = {
 export const FURNITURE = [
   { type: "rug", at: [13, 45], size: [1.1, 1.6, 0.02], rotation: 0 },
   { type: "plant", at: [61, 82], size: [0.4, 0.4, 0.9], rotation: 0 },
-  { type: "desk", at: [17, 8.5], size: [1.5, 0.65, 0.75], rotation: 0, spot: "my_desk", fabric: "slate" },
-  { type: "office_chair", at: [17, 18.5], size: [0.6, 0.6, 1.05], rotation: 180, spot: "my_desk", fabric: "slate" },
-  { type: "desk", at: [13.5, 81.5], size: [1.1, 0.6, 0.75], rotation: 180, spot: "wife_desk", fabric: "mustard" },
-  { type: "office_chair", at: [13.5, 72], size: [0.6, 0.6, 1.05], rotation: 0, spot: "wife_desk", fabric: "mustard" },
+  { type: "desk", at: [17, 8.5], size: [1.5, 0.65, 0.75], rotation: 0, spot: "my_desk", fabric: "sapphire" },
+  { type: "office_chair", at: [17, 18.5], size: [0.6, 0.6, 1.05], rotation: 180, spot: "my_desk", fabric: "sapphire" },
+  { type: "desk", at: [13.5, 81.5], size: [1.1, 0.6, 0.75], rotation: 180, spot: "wife_desk", fabric: "pink" },
+  { type: "office_chair", at: [13.5, 72], size: [0.6, 0.6, 1.05], rotation: 0, spot: "wife_desk", fabric: "pink" },
   { type: "bed", at: [45.1, 44.7], size: [1.3, 2.0, 0.85], rotation: 90, spot: "bed" },
   { type: "ac_unit", at: [33.5, 86.8], size: [0.9, 0.22, 0.3], rotation: 180, ac: true },
 ];
@@ -259,7 +267,7 @@ const haloMesh = (w, d, y) => {
   return mesh;
 };
 
-// Birch planks running across the room, each a slightly different shade, drawn once; the rows wrap
+// Slate planks running across the room, each a slightly different shade, drawn once; the rows wrap
 // around so the boards tile without a seam.
 const PLANKS_M = 1.6;
 const planks = () => {
@@ -276,16 +284,16 @@ const planks = () => {
     const start = rand() * size;
     for (let x = start; x < start + size;) {
       const len = Math.min(170 + rand() * 230, start + size - x);
-      const shade = `hsl(${38 + rand() * 5}, ${26 + rand() * 6}%, ${70 + rand() * 6}%)`;
+      const shade = `#${new THREE.Color(M.surface2).lerp(new THREE.Color(M.overlay0), rand()).getHexString()}`;
       for (const at of [x, x - size]) {
         g.fillStyle = shade;
         g.fillRect(at, y, len, h);
-        g.fillStyle = "rgba(90,60,30,.25)";
+        g.fillStyle = "rgba(17,17,27,.35)";
         g.fillRect(at, y, 1.5, h);
       }
       x += len;
     }
-    g.fillStyle = "rgba(90,60,30,.3)";
+    g.fillStyle = "rgba(17,17,27,.4)";
     g.fillRect(0, y, size, 1.5);
   }
   const t = new THREE.CanvasTexture(c);
@@ -317,9 +325,9 @@ export class Room3D {
     this.camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 0.5, 40);
     this.camera.position.copy(target).add(new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el)).multiplyScalar(VIEW.distance));
     this.camera.lookAt(target);
-    this.scene.add(new THREE.HemisphereLight(0xf2fbff, 0x3a3328, 1.7));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, M.surface0, 1.7));
     // High over the camera's left shoulder, so every piece throws a soft shadow away and to the right.
-    const sun = new THREE.DirectionalLight(0xfff6ea, 2.4);
+    const sun = new THREE.DirectionalLight(0xffffff, 2.4);
     sun.position.copy(this.camera.position).setY(7).add(new THREE.Vector3(-2.5, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
     sun.target.position.set(w / 2, 0, d / 2);
     sun.castShadow = true;
