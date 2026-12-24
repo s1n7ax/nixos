@@ -31,9 +31,9 @@ const AWAY = [
 const PLAN = [67.1, 89.5];
 const SPOT_H = 1.1;
 const SPOTS = {
-  my_desk: { name: "My desk", rect: [2, 2, 31, 23] },
-  bed: { name: "Bed", rect: [25, 31.5, 40.5, 26.5] },
-  wife_desk: { name: "Wife's desk", rect: [2, 63, 31.5, 25] },
+  my_desk: { name: "My desk", rect: [2, 2, 28, 21.5] },
+  bed: { name: "Bed", rect: [27, 32.5, 38.5, 24.5] },
+  wife_desk: { name: "Wife's desk", rect: [2, 67, 21, 20.5] },
 };
 const AC_AT = [33.5, 84.9];
 const AC_RECT = [24.5, 84, 18, 5];
@@ -692,8 +692,10 @@ const CSS = `
   .mode.sel .dot { border-color: var(--c); }
   .mode.sel .dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
   @media (min-width: 900px) {
-    .page { max-width: 1040px; padding: 32px 32px 40px; gap: 18px; align-items: start;
-      grid-template-columns: min(calc((100dvh - 330px) * var(--aspect)), 60%) minmax(260px, 1fr); grid-template-areas: "head head" "plan side"; }
+    /* The room takes the left column from the top, as tall as the screen allows; the header sits over the lights. */
+    .page { max-width: 1240px; padding: 28px 32px 32px; gap: 18px 28px; align-items: start;
+      grid-template-columns: min(calc((100dvh - 230px) * var(--aspect)), 64%) minmax(300px, 1fr);
+      grid-template-rows: auto 1fr; grid-template-areas: "plan head" "plan side"; }
     h1 { font-size: 56px; }
   }`;
 

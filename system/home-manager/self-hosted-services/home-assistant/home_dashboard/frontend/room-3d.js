@@ -39,7 +39,7 @@ const COOL = M.sapphire;
 
 // The camera, tilted down toward the room's middle from the side `yaw` turns to: 0 is from the AC's
 // wall, 180 from my desk's. Steep, so the chairs don't stand in front of the bed.
-const VIEW = { yaw: 180, elevation: 70, fov: 30, distance: 10 };
+const VIEW = { yaw: 180, elevation: 74, fov: 30, distance: 10 };
 
 const materials = new Map();
 const material = (color, glow = 0) => {
@@ -165,7 +165,7 @@ const MODELS = {
     const fold = z0 + (d - 0.1) * 0.36;
     b.pad(x0 + 0.01, x1 - 0.01, top - 0.1, top + 0.05, fold, z1 - 0.01, C.duvet, C.duvetTop, 0.025, EDGE);
     b.lyingCyl("x", 0, fold + 0.05, top - 0.02, top + 0.09, w - 0.02, 0.1, C.sheet, C.sheet, 8);
-    const pillows = w > 1.2 ? 2 : 1;
+    const pillows = w >= 1.2 ? 2 : 1;
     const pw = (w - 0.2) / pillows;
     for (let i = 0; i < pillows; i++) {
       const px = x0 + 0.1 + pw * i;
@@ -229,16 +229,16 @@ const MODELS = {
 
 // The room's furniture: type, centre (plan units), size in metres [w, d, h], turn in degrees, the
 // spot it belongs to and, for a chair, its fabric. Desks stand against the top and bottom walls with
-// their chairs pushed in, the bed against the right, a little short of its real 2.2 m so the floor
-// shows around it. The bed's head is at its -z, so 90° puts the pillows at the right end.
+// their chairs pushed in, the bed against the right. Everything is drawn a little smaller than life
+// (the bed 1.9 m, not 2.2) so the floor shows between the pieces. The bed's head is at its -z, so 90° puts the pillows at the right end.
 export const FURNITURE = [
-  { type: "rug", at: [13, 45], size: [1.1, 1.6, 0.02], rotation: 0 },
+  { type: "rug", at: [13, 45], size: [1, 1.4, 0.02], rotation: 0 },
   { type: "plant", at: [61, 82], size: [0.4, 0.4, 0.9], rotation: 0 },
-  { type: "desk", at: [17, 8.5], size: [1.5, 0.65, 0.75], rotation: 0, spot: "my_desk", fabric: "sapphire" },
-  { type: "office_chair", at: [17, 18.5], size: [0.6, 0.6, 1.05], rotation: 180, spot: "my_desk", fabric: "sapphire" },
-  { type: "desk", at: [13.5, 81.5], size: [1.1, 0.6, 0.75], rotation: 180, spot: "wife_desk", fabric: "pink" },
-  { type: "office_chair", at: [13.5, 72], size: [0.6, 0.6, 1.05], rotation: 0, spot: "wife_desk", fabric: "pink" },
-  { type: "bed", at: [45.1, 44.7], size: [1.3, 2.0, 0.85], rotation: 90, spot: "bed" },
+  { type: "desk", at: [16, 8], size: [1.4, 0.6, 0.75], rotation: 0, spot: "my_desk", fabric: "sapphire" },
+  { type: "office_chair", at: [16, 17.5], size: [0.55, 0.55, 1.05], rotation: 180, spot: "my_desk", fabric: "sapphire" },
+  { type: "desk", at: [12, 82], size: [1, 0.55, 0.75], rotation: 180, spot: "wife_desk", fabric: "pink" },
+  { type: "office_chair", at: [12, 73], size: [0.55, 0.55, 1.05], rotation: 0, spot: "wife_desk", fabric: "pink" },
+  { type: "bed", at: [46.1, 44.7], size: [1.2, 1.9, 0.85], rotation: 90, spot: "bed" },
   { type: "ac_unit", at: [33.5, 86.8], size: [0.9, 0.22, 0.3], rotation: 180, ac: true },
 ];
 
