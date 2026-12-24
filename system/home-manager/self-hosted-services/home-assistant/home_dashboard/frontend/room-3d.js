@@ -17,11 +17,12 @@ const WALL_H = 2.6;
 // slope up from it to full height at the far wall.
 const CUT_H = 0.3;
 
-// Colours after NeonPlan's Homely look: wood, paint and fabric, dimmed for the evening.
+// Colours after NeonPlan's Homely look: wood, paint and fabric, with off-white walls and pale ash desk
+// tops so the room doesn't read orange.
 const C = {
-  oak: 0xb8875a, oakTop: 0xcf9f6e, walnut: 0x5e3e2b, walnutTop: 0x6f4a33,
+  ash: 0xb3ada3, ashTop: 0xcdc8bf, walnut: 0x5e3e2b, walnutTop: 0x6f4a33,
   white: 0xd9d4ca, whiteTop: 0xefebe3, metal: 0x8b929b, dark: 0x22262c, screen: 0x0f1622,
-  duvet: 0x3f8a8c, duvetTop: 0x4fa3a3, paint: 0xd8cdbb, cap: 0x2b2f36,
+  duvet: 0x3f8a8c, duvetTop: 0x4fa3a3, paint: 0xeeece8, cap: 0x2b2f36,
 };
 // A chair's fabric, one colour per chair.
 const CHAIRS = { slate: [0x3c4656, 0x4a5568], mustard: [0xb9822f, 0xcf9842] };
@@ -171,7 +172,7 @@ const MODELS = {
   desk(b, w, d, h) {
     const x0 = -w / 2;
     const x1 = w / 2;
-    b.box(x0, x1, h - 0.035, h, -d / 2, d / 2, C.oak, C.oakTop, EDGE);
+    b.box(x0, x1, h - 0.035, h, -d / 2, d / 2, C.ash, C.ashTop, EDGE);
     b.box(x0, x0 + 0.03, 0, h - 0.035, -d / 2 + 0.03, d / 2 - 0.03, C.metal);
     const dw = Math.min(0.42, w * 0.32);
     b.box(x1 - dw, x1, 0, h - 0.035, -d / 2 + 0.03, d / 2 - 0.02, C.white, C.whiteTop, EDGE);
@@ -257,7 +258,7 @@ const planks = () => {
     const start = rand() * size;
     for (let x = start; x < start + size;) {
       const len = Math.min(170 + rand() * 230, start + size - x);
-      const shade = `hsl(${29 + rand() * 4}, ${24 + rand() * 6}%, ${33 + rand() * 5}%)`;
+      const shade = `hsl(${30 + rand() * 4}, ${15 + rand() * 5}%, ${38 + rand() * 5}%)`;
       for (const at of [x, x - size]) {
         g.fillStyle = shade;
         g.fillRect(at, y, len, h);
@@ -298,9 +299,9 @@ export class Room3D {
     this.camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 0.5, 40);
     this.camera.position.copy(target).add(new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el)).multiplyScalar(VIEW.distance));
     this.camera.lookAt(target);
-    this.scene.add(new THREE.HemisphereLight(0xfff1df, 0x2a2119, 1.5));
+    this.scene.add(new THREE.HemisphereLight(0xfff8f0, 0x24221f, 1.5));
     // High over the camera's left shoulder, so every piece throws a soft shadow away and to the right.
-    const sun = new THREE.DirectionalLight(0xffe6c7, 2.2);
+    const sun = new THREE.DirectionalLight(0xfff2e4, 2.2);
     sun.position.copy(this.camera.position).setY(7).add(new THREE.Vector3(-2.5, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
     sun.target.position.set(w / 2, 0, d / 2);
     sun.castShadow = true;
