@@ -18,7 +18,7 @@ const WALL_H = 2.6;
 const CUT_H = 0.3;
 
 // Catppuccin Mocha, like the rest of the card: pale text-blue walls with a lavender one behind the
-// AC, a slate floor, rosewater desks, a blue duvet, a mauve rug and a green plant.
+// AC, a slate floor, rosewater desks, a blue duvet and a green plant.
 const M = {
   rosewater: 0xf5e0dc, flamingo: 0xf2cdcd, pink: 0xf5c2e7, mauve: 0xcba6f7, peach: 0xfab387,
   green: 0xa6e3a1, sapphire: 0x74c7ec, sky: 0x89dceb, blue: 0x89b4fa, lavender: 0xb4befe,
@@ -28,7 +28,7 @@ const M = {
 const C = {
   frame: M.surface2, frameTop: M.overlay0, white: M.rosewater, whiteTop: M.rosewater, metal: M.overlay2,
   dark: M.mantle, screen: M.base, duvet: M.blue, duvetTop: M.lavender, paint: M.text, accent: M.lavender,
-  cap: M.crust, rug: M.mauve, rugEdge: M.rosewater, pot: M.peach, leaf: M.green, sheet: M.text,
+  cap: M.crust, pot: M.peach, leaf: M.green, sheet: M.text,
 };
 // A chair's fabric and its desk's drawers, one colour per chair.
 const CHAIRS = { sapphire: [M.sapphire, M.sky], pink: [M.pink, M.flamingo] };
@@ -213,12 +213,6 @@ const MODELS = {
     }
   },
 
-  // A flat rug with a pale border.
-  rug(b, w, d) {
-    b.box(-w / 2, w / 2, 0.002, 0.012, -d / 2, d / 2, C.rugEdge);
-    b.box(-w / 2 + 0.08, w / 2 - 0.08, 0.012, 0.016, -d / 2 + 0.08, d / 2 - 0.08, C.rug);
-  },
-
   ac_unit(b, w, d, h) {
     const y0 = AC_Y;
     b.box(-w / 2, w / 2, y0 + 0.07, y0 + h, -d / 2, d / 2, M.text, M.text, EDGE);
@@ -232,7 +226,6 @@ const MODELS = {
 // their chairs pushed in, the bed against the right. Everything is drawn a little smaller than life
 // (the bed 1.9 m, not 2.2) so the floor shows between the pieces. The bed's head is at its -z, so 90° puts the pillows at the right end.
 export const FURNITURE = [
-  { type: "rug", at: [13, 45], size: [1, 1.4, 0.02], rotation: 0 },
   { type: "plant", at: [61, 82], size: [0.4, 0.4, 0.9], rotation: 0 },
   { type: "desk", at: [16, 8], size: [1.4, 0.6, 0.75], rotation: 0, spot: "my_desk", fabric: "sapphire" },
   { type: "office_chair", at: [16, 17.5], size: [0.55, 0.55, 1.05], rotation: 180, spot: "my_desk", fabric: "sapphire" },
