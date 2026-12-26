@@ -530,6 +530,10 @@ with lib;
         enable = mkEnableOption "the Wyoming Piper local text-to-speech server for Home Assistant";
       };
 
+      wyoming-whisper = {
+        enable = mkEnableOption "the Wyoming Whisper local speech-to-text server for Home Assistant";
+      };
+
       mqtt = {
         enable = mkEnableOption "MQTT broker";
       };
