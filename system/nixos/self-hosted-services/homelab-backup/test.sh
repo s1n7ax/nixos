@@ -94,13 +94,16 @@ $(age-keygen -y "$t/server.key")"
 export HOMELAB_BACKUP_RECIPIENTS
 export HOMELAB_BACKUP_REMOTE=homelab:$t/remote
 export HOMELAB_BACKUP_RCLONE_CONFIG=$t/rclone.conf
-export HOMELAB_BACKUP_SKIP_FILE=$t/skip
-mkdir "$t/booted"
-export HOMELAB_BACKUP_BOOTED_MARKER=$t/booted
+export HOMELAB_BACKUP_REQUEST_FILE=$t/request
 export HOMELAB_BACKUP_TMPDIR=$t/tmp
 
 backups() {
   find "$t/remote" -type f -printf '%f\n' | sort
+}
+
+# Requests a backup for the next run, as homelab-rebuild does on a yes.
+request() {
+  touch "$t/request"
 }
 
 first=homelab-20260101T000000Z.tar.zst.age
@@ -108,13 +111,15 @@ second=homelab-20260101T000001Z.tar.zst.age
 
 # --- A switch uploads one backup --------------------------------------------
 
+request
 HOMELAB_BACKUP_TIMESTAMP=20260101T000000Z homelab-backup pre-switch /nix/store/new-system switch 2>"$t/log"
 cat "$t/log"
 [ "$(backups)" = "$first" ] || fail "expected only $first, got: $(backups)"
 grep -q "warning: database $svc/absent.db is missing" "$t/log" || fail "no warning for the missing database"
 grep -q "warning: $t/data/gone is missing" "$t/log" || fail "no warning for the missing source"
 [ -z "$(ls -A "$t/tmp")" ] || fail "the work directory was left behind: $(ls -A "$t/tmp")"
-pass "switch uploads one backup and cleans up"
+[ ! -e "$t/request" ] || fail "the request file was not removed"
+pass "a requested switch uploads one backup, uses up the request and cleans up"
 
 # --- It opens with one recipient's key alone --------------------------------
 
@@ -158,6 +163,7 @@ pass "the snapshot opens with the committed rows only, and the manifest is right
 # --- A second rebuild adds a second backup; the first stays unchanged ------
 
 sum=$(sha256sum "$t/remote/$first")
+request
 HOMELAB_BACKUP_TIMESTAMP=20260101T000001Z homelab-backup pre-switch /nix/store/new-system boot 2>/dev/null
 [ "$(backups)" = "$first
 $second" ] || fail "expected two backups, got: $(backups)"
@@ -166,6 +172,7 @@ pass "a second rebuild leaves two backups and the first unchanged"
 
 # --- It never overwrites ----------------------------------------------------
 
+request
 if HOMELAB_BACKUP_TIMESTAMP=20260101T000000Z homelab-backup pre-switch /nix/store/new-system test 2>"$t/log"; then
   fail "a backup with an existing name succeeded"
 fi
@@ -177,19 +184,22 @@ pass "an existing name fails instead of overwriting"
 # --- Actions that apply nothing don't back up ------------------------------
 
 for action in dry-activate check; do
+  request
   homelab-backup pre-switch /nix/store/new-system "$action" 2>/dev/null
   [ "$(backups | wc -l)" -eq 2 ] || fail "$action took a backup"
 done
 pass "dry-activate and check take no backup"
 
-# --- The skip file skips once ----------------------------------------------
+rm -f "$t/request"
 
-touch "$t/skip"
-homelab-backup pre-switch /nix/store/new-system switch 2>"$t/log"
-grep -q SKIPPED "$t/log" || fail "no SKIPPED message"
-[ ! -e "$t/skip" ] || fail "the skip file was not removed"
-[ "$(backups | wc -l)" -eq 2 ] || fail "a skipped rebuild took a backup"
-pass "the skip file skips one backup and is removed"
+# --- Without a request nothing is backed up (nixos-clean, sudo nixos-rebuild)
+
+for action in switch boot test; do
+  homelab-backup pre-switch /nix/store/new-system "$action" 2>"$t/log"
+  grep -q "not requested" "$t/log" || fail "no 'not requested' message: $(cat "$t/log")"
+  [ "$(backups | wc -l)" -eq 2 ] || fail "an unrequested $action took a backup"
+done
+pass "switch, boot and test without a request take no backup"
 
 # --- Dropbox via the sops token: unreachable, missing secret, no key -------
 
@@ -210,26 +220,22 @@ export HOMELAB_BACKUP_SOPS_KEY=rclone/dropbox-homelab
 export HOMELAB_BACKUP_SSH_KEYS=$t/ssh_host_ed25519_key
 export HOMELAB_BACKUP_AGE_KEY_FILE=$t/absent-key.txt
 
+request
 if homelab-backup pre-switch /nix/store/new-system switch 2>"$t/log"; then
   fail "a backup without network succeeded"
 fi
 cat "$t/log"
 grep -q "cannot list the homelab's Dropbox App folder" "$t/log" || fail "no 'cannot list' message"
-grep -q "sudo touch $t/skip" "$t/log" || fail "no skip hint"
-if grep -q NIXOS_NO_CHECK "$t/log"; then
-  fail "a booted system got the nixos-install hint"
-fi
+grep -q "answer no" "$t/log" || fail "no skip hint"
+[ ! -e "$t/request" ] || fail "a failed backup left the request behind"
 if grep -E "test-(client-secret|access|refresh)" "$t/log"; then
   fail "a secret leaked into the output"
 fi
 [ -z "$(ls -A "$t/tmp")" ] || fail "the work directory (with the token) was left behind"
 pass "an unreachable Dropbox fails with a clear message, the skip hint and no leaked secret"
 
-# --- nixos-install: no booted system, no service data ----------------------
+# --- A requested backup with none of the sources fails -------------------
 
-# nixos-install runs `switch-to-configuration boot` in a chroot of the new
-# system: systemd never started there, the host key is not a sops recipient
-# yet and none of the service folders exist.
 cat >"$t/new-homelab-spec.json" <<EOF
 {
   "sources": [
@@ -238,41 +244,31 @@ cat >"$t/new-homelab-spec.json" <<EOF
   ]
 }
 EOF
-HOMELAB_BACKUP_SPEC=$t/new-homelab-spec.json HOMELAB_BACKUP_BOOTED_MARKER=$t/not-booted \
-  HOMELAB_BACKUP_SSH_KEYS=$t/absent-ssh-key \
-  homelab-backup pre-switch /nix/store/new-system boot 2>"$t/log" ||
-  fail "nixos-install of a new homelab failed: $(cat "$t/log")"
-grep -q "nothing to back up yet" "$t/log" || fail "no 'nothing to back up yet' message: $(cat "$t/log")"
-pass "nixos-install of a new homelab backs up nothing and does not fail"
-
+request
 if HOMELAB_BACKUP_SPEC=$t/new-homelab-spec.json \
   HOMELAB_BACKUP_RCLONE_CONFIG=$t/rclone.conf HOMELAB_BACKUP_REMOTE=homelab:$t/remote \
   homelab-backup pre-switch /nix/store/new-system switch 2>"$t/log"; then
-  fail "a booted homelab without any service data rebuilt without a backup"
+  fail "a requested backup without any service data succeeded"
 fi
 grep -q "none of the sources in $t/new-homelab-spec.json exist" "$t/log" || fail "no 'none of the sources' message: $(cat "$t/log")"
 grep -q "NOT applied" "$t/log" || fail "no 'NOT applied' message"
-pass "a booted homelab without any service data still fails instead of skipping"
+pass "a requested backup without any service data fails instead of skipping"
 
-if HOMELAB_BACKUP_BOOTED_MARKER=$t/not-booted homelab-backup pre-switch /nix/store/new-system boot 2>"$t/log"; then
-  fail "a chroot of a homelab with service data rebuilt without a backup"
-fi
-grep -q "cannot list the homelab's Dropbox App folder" "$t/log" || fail "the chroot did not try to back up: $(cat "$t/log")"
-grep -q "set NIXOS_NO_CHECK=1 instead" "$t/log" || fail "no NIXOS_NO_CHECK hint in the chroot: $(cat "$t/log")"
-pass "a chroot of a homelab with service data still backs up, and says how to skip there"
-
+request
 if HOMELAB_BACKUP_SOPS_KEY=rclone/dropbox-other homelab-backup pre-switch /nix/store/new-system switch 2>"$t/log"; then
   fail "a backup without the token secret succeeded"
 fi
 grep -q "cannot read the sops secret rclone/dropbox-other/client_id" "$t/log" || fail "no 'cannot read the sops secret' message: $(cat "$t/log")"
 pass "a missing token secret fails with its sops key"
 
+request
 if HOMELAB_BACKUP_SSH_KEYS=$t/absent-ssh-key homelab-backup pre-switch /nix/store/new-system switch 2>"$t/log"; then
   fail "a backup without a decryption key succeeded"
 fi
 grep -q "no key to decrypt" "$t/log" || fail "no 'no key to decrypt' message: $(cat "$t/log")"
 pass "a missing host key fails with a clear message"
 
+request
 if HOMELAB_BACKUP_SPEC=$t/absent-spec.json homelab-backup pre-switch /nix/store/new-system switch 2>"$t/log"; then
   fail "a backup without a spec succeeded"
 fi
