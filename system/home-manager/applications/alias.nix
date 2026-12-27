@@ -49,7 +49,9 @@ let
 
     # backup: upload albums to cloud, remove local only after verified intact
     # (checksum catches partial/broken files; safe on fuse mounts like Dropbox)
-    backup-upload = ''rsync -av --checksum --remove-source-files ~/Pictures/albums/ ~/"Drives/Dropbox/Camera Album/"'';
+    # digiKam's databases (and their SQLite -wal/-shm/-journal files), its
+    # trash and .claude stay local
+    backup-upload = ''rsync -av --checksum --remove-source-files --exclude="/digikam4.db*" --exclude="/recognition.db*" --exclude="/similarity.db*" --exclude="/thumbnails-digikam.db*" --exclude=".dtrash/" --exclude=".claude/" ~/Pictures/albums/ ~/"Drives/Dropbox/Camera Album/"'';
     h = "start-hyprland";
     rm = "trash";
     p = "pnpm";
