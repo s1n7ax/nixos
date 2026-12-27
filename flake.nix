@@ -33,12 +33,25 @@
         });
       };
 
+      # Home Manager wraps programs.neovim.package (neovim-unwrapped from
+      # nixpkgs-unstable, 0.13+) with the stable pkgs.wrapNeovimUnstable, which
+      # still expects share/applications/nvim.desktop. Neovim 0.13 renamed it to
+      # org.neovim.nvim.desktop, so the stable wrapper fails. Use the unstable
+      # wrapper so it matches the unwrapped package. Drop once stable nixpkgs
+      # ships neovim 0.13.
+      neovimWrapperFix = final: prev: {
+        inherit (nixpkgs-unstable.legacyPackages.${prev.stdenv.hostPlatform.system}) wrapNeovimUnstable;
+      };
+
       importPkgs =
         nixpkgsInput: targetSystem:
         import nixpkgsInput {
           system = targetSystem;
           config.allowUnfree = true;
-          overlays = [ telaCircleFix ];
+          overlays = [
+            telaCircleFix
+          ]
+          ++ nixpkgs.lib.optional (nixpkgsInput.outPath == nixpkgs.outPath) neovimWrapperFix;
         };
 
       pkgs = importPkgs nixpkgs system;
