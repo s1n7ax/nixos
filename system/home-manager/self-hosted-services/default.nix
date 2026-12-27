@@ -15,6 +15,7 @@ with lib;
     ./z2m.nix
     ./home-assistant.nix
     ./wyoming-piper.nix
+    ./wyoming-whisper.nix
     ./frigate.nix
     ./homepage.nix
     ./pairdrop.nix
