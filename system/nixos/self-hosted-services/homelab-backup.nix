@@ -5,20 +5,21 @@
   ...
 }:
 # Uploads an encrypted backup of the homelab services' settings and data to
-# the homelab's own Dropbox App folder before every rebuild that applies a
-# configuration (switch, test, boot), however the rebuild is started. A failed
-# backup stops the rebuild before anything is applied. Nothing is ever
-# deleted or overwritten on Dropbox; old backups are pruned by hand.
+# the homelab's own Dropbox App folder before a rebuild, when you ask for it:
+# `nixos-rebuild` (an alias of homelab-rebuild) asks whether to back up.
+# Other rebuilds (`sudo nixos-rebuild`, nixos-clean, nixos-install) never back
+# up. A failed backup stops the rebuild before anything is applied. Nothing is
+# ever deleted or overwritten on Dropbox; old backups are pruned by hand.
 #
-# Skip once (e.g. offline): `sudo touch /run/skip-homelab-backup`.
-# nixos-install of a new homelab backs up nothing (there is nothing yet).
 # Restore: `sudo homelab-restore -i <age key> <backup>`.
 # Setup (Dropbox app, token) and restore: doc/homelab-backup.md.
 let
   hl = config.features.homelab;
   ent = hl.entertainment;
   username = config.settings.username;
-  homelab = "${config.users.users.${username}.home}/.homelab";
+  home = config.users.users.${username}.home;
+  homelab = "${home}/.homelab";
+  requestFile = "/run/homelab-backup-requested";
 
   # The *arr apps' logs, log database, cover art, scheduled backups, crash
   # reports and pid file.
@@ -207,10 +208,7 @@ let
     HOMELAB_BACKUP_SPEC = "${spec}";
     HOMELAB_BACKUP_RECIPIENTS = lib.concatStringsSep "\n" recipients;
     HOMELAB_BACKUP_REMOTE = "homelab:";
-    HOMELAB_BACKUP_SKIP_FILE = "/run/skip-homelab-backup";
-    # Missing in nixos-install's chroot, where a new homelab has nothing to
-    # back up yet.
-    HOMELAB_BACKUP_BOOTED_MARKER = "/run/systemd/system";
+    HOMELAB_BACKUP_REQUEST_FILE = requestFile;
     HOMELAB_BACKUP_TMPDIR = "/var/tmp";
     # The Dropbox app (client_id, client_secret) and its token, read from the
     # incoming configuration's sops file with the keys sops-nix uses.
@@ -223,6 +221,11 @@ let
   };
 
   backup = pkgs.callPackage ./homelab-backup/package.nix { };
+
+  rebuild = pkgs.callPackage ./homelab-backup/rebuild-package.nix {
+    inherit requestFile;
+    flake = "${home}/Workspace/nixos#server";
+  };
 in
 {
   config = lib.mkIf hl.backup.enable {
@@ -237,6 +240,13 @@ in
       '';
 
     # `sudo homelab-restore -i <age key> <backup>` puts a backup back.
-    environment.systemPackages = [ (pkgs.callPackage ./homelab-backup/restore-package.nix { }) ];
+    environment.systemPackages = [
+      (pkgs.callPackage ./homelab-backup/restore-package.nix { })
+      rebuild
+    ];
+
+    # Asks whether to back up, then runs `sudo nixos-rebuild`, so
+    # `sudo nixos-rebuild` itself still skips the question and the backup.
+    environment.shellAliases.nixos-rebuild = "homelab-rebuild";
   };
 }

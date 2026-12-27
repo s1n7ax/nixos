@@ -4,9 +4,12 @@
 #
 #   homelab-backup pre-switch <incoming system> <action>
 #
-# `switch`, `test` and `boot` back up; every other action (`dry-activate`,
-# `check`) does nothing. Any failure exits non-zero, which stops the rebuild
-# before the new configuration is applied.
+# It backs up only when asked to: when the request file exists (the
+# `nixos-rebuild` alias, homelab-rebuild, creates it when you answer yes) and
+# the action is `switch`, `test` or `boot`. Everything else (no request,
+# `dry-activate`, `check`, the `boot` of nixos-clean or nixos-install) does
+# nothing. A requested backup that fails exits non-zero, which stops the
+# rebuild before the new configuration is applied.
 #
 # Steps: decrypt the Dropbox token from sops and list the App folder (fails
 # fast when offline or the token is bad), snapshot each SQLite database with
@@ -17,14 +20,7 @@
 # on Dropbox is ever deleted or overwritten. homelab-restore puts a backup
 # back.
 #
-# Skip once: create the skip file (`sudo touch /run/skip-homelab-backup`); it
-# is removed when honoured.
-#
-# Outside a booted system (nixos-install, nixos-enter: the new system runs in
-# a chroot where systemd never started), nothing is backed up when none of
-# the sources exist: a freshly installed homelab has nothing to back up yet.
-# On the booted homelab, or in a chroot of a homelab that has service data,
-# the backup is taken as always.
+# The request is used up when honoured, so it covers one rebuild.
 #
 # Environment (set by the NixOS module; the flake check points it at a test
 # tree):
@@ -33,9 +29,7 @@
 #                                 exclude entries are globs (`*` matches `/`)
 #   HOMELAB_BACKUP_RECIPIENTS     age recipients, one per line
 #   HOMELAB_BACKUP_REMOTE         rclone remote to upload to, e.g. homelab:
-#   HOMELAB_BACKUP_SKIP_FILE      skip marker
-#   HOMELAB_BACKUP_BOOTED_MARKER  exists only on a system booted with systemd
-#                                 (/run/systemd/system, as sd_booted checks)
+#   HOMELAB_BACKUP_REQUEST_FILE   backs up only while this file exists
 #   HOMELAB_BACKUP_TMPDIR         where the archive is built (needs room for it
 #                                 and the database snapshots)
 #   HOMELAB_BACKUP_SOPS_FILE      sops file holding the Dropbox app and token
@@ -69,8 +63,7 @@ action=${3:-}
 
 spec=${HOMELAB_BACKUP_SPEC:?}
 remote=${HOMELAB_BACKUP_REMOTE:?}
-skip_file=${HOMELAB_BACKUP_SKIP_FILE:?}
-booted_marker=${HOMELAB_BACKUP_BOOTED_MARKER:?}
+request_file=${HOMELAB_BACKUP_REQUEST_FILE:?}
 tmp_root=${HOMELAB_BACKUP_TMPDIR:?}
 
 case $action in
@@ -81,11 +74,11 @@ case $action in
     ;;
 esac
 
-if [ -e "$skip_file" ]; then
-  rm -f -- "$skip_file"
-  log "SKIPPED on request: $skip_file was present (now removed). No backup was taken before this $action."
+if [ ! -e "$request_file" ]; then
+  log "not backing up (not requested: run nixos-rebuild and answer yes to back up)"
   exit 0
 fi
+rm -f -- "$request_file"
 
 recipient_args=()
 while IFS= read -r recipient; do
@@ -94,29 +87,13 @@ done <<<"${HOMELAB_BACKUP_RECIPIENTS:-}"
 [ "${#recipient_args[@]}" -gt 0 ] || die "HOMELAB_BACKUP_RECIPIENTS lists no age recipient"
 jq -e '.sources | type == "array"' "$spec" >/dev/null || die "$spec is not a backup spec"
 
-any_source_exists() {
-  local path
-  while IFS= read -r path; do
-    [ ! -d "$path" ] || return 0
-  done < <(jq -r '.sources[].path' "$spec")
-  return 1
-}
-
-if [ ! -d "$booted_marker" ] && ! any_source_exists; then
-  log "not backing up: not a booted system (no $booted_marker, e.g. nixos-install) and none of the sources exist, so there is nothing to back up yet"
-  exit 0
-fi
-
 work=
 on_exit() {
   local status=$?
   [ -z "$work" ] || rm -rf -- "$work"
   if [ "$status" -ne 0 ]; then
     log "backup FAILED, so the new configuration was NOT applied."
-    log "To rebuild without a backup (e.g. while offline): sudo touch $skip_file, then rebuild again."
-    if [ ! -d "$booted_marker" ]; then
-      log "nixos-install and nixos-enter hide $skip_file (their /run is a new tmpfs): set NIXOS_NO_CHECK=1 instead, which skips every pre-switch check."
-    fi
+    log "To rebuild without a backup (e.g. while offline): run nixos-rebuild again and answer no."
   fi
   exit "$status"
 }

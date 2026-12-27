@@ -572,7 +572,7 @@ with lib;
       };
 
       backup = {
-        enable = mkEnableOption "an encrypted backup of the homelab services' settings and data to the homelab's Dropbox App folder before every switch, test and boot (doc/homelab-backup.md)";
+        enable = mkEnableOption "an encrypted backup of the homelab services' settings and data to the homelab's Dropbox App folder, taken before a rebuild when `nixos-rebuild` (homelab-rebuild) asks and you answer yes (doc/homelab-backup.md)";
       };
 
       entertainment = {

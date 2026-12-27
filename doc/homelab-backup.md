@@ -1,9 +1,14 @@
 # Homelab Backup to Dropbox
 
-Every homelab rebuild that applies a configuration (`switch`, `test`, `boot`)
-first uploads an encrypted backup of the services' settings and data to the
-homelab's own Dropbox App folder. `build` and `dry-build` don't. If the backup
-fails, the rebuild stops before anything is applied.
+On the homelab, `nixos-rebuild` (an alias of `homelab-rebuild`) asks whether
+to back up first. Answer yes and the rebuild uploads an encrypted backup of the
+services' settings and data to the homelab's own Dropbox App folder before it
+applies the configuration. If the backup fails, the rebuild stops before
+anything is applied.
+
+Nothing else backs up: not `sudo nixos-rebuild` (the real command, which skips
+the alias), not `nixos-clean`, not `nixos-install`, and not `build` or
+`dry-build`.
 
 - Module: `system/nixos/self-hosted-services/homelab-backup.nix` (the list of
   what is backed up), enabled by `features.homelab.backup.enable`.
@@ -17,19 +22,17 @@ fails, the rebuild stops before anything is applied.
 
 The commands below are bash (from fish, run `bash` first).
 
-## Skip the Backup Once
-
-For example while offline:
+## Rebuild
 
 ```shell
-sudo touch /run/skip-homelab-backup
-sudo nixos-rebuild switch --flake .#server
+nixos-rebuild                                # switch --flake ~/Workspace/nixos#server
+nixos-rebuild boot --flake .#server          # any nixos-rebuild arguments
 ```
 
-The rebuild removes the file, so the next one backs up again. (A reboot also
-clears it. `NIXOS_NO_CHECK=1` skips it as well, together with every other
-NixOS pre-switch check; inside `nixos-install` and `nixos-enter`, whose new
-`/run` hides the file, it is the only way.)
+It asks only for `switch`, `test` and `boot`. A yes creates
+`/run/homelab-backup-requested`, which the NixOS pre-switch check looks for;
+the file is removed after the rebuild either way, so the next rebuild asks
+again.
 
 ## One-Time Setup: the Homelab's Dropbox Token
 
@@ -77,7 +80,7 @@ The token can only reach its own App folder, and only list and add files.
 
    ```shell
    nix flake update secrets
-   sudo nixos-rebuild switch --flake .#server
+   nixos-rebuild   # answer y
    ```
 
    The rebuild logs `homelab-backup: backed up to homelab:homelab-….tar.zst.age`.
@@ -161,18 +164,12 @@ auto-tagging model, and the Frigate config and z2m `configuration.yaml`
 ### On a New Homelab
 
 1. Install NixOS with this repo: `sudo nixos-install --flake .#server`. The
-   install takes no backup: it runs outside a booted system and none of the
-   service folders exist yet, so it logs `nothing to back up yet` and goes
-   on. (If the new disk already holds service data, the install tries to
-   back up, and fails while the new host key can't read the token yet;
-   install with `sudo NIXOS_NO_CHECK=1 nixos-install --flake .#server`
-   then.)
+   install takes no backup.
 2. Boot it. The new machine has a new SSH host key: add its age key
    (`nix run nixpkgs#ssh-to-age < /etc/ssh/ssh_host_ed25519_key.pub`) to
    nix-secrets' `.sops.yaml` as `server`, run `sops updatekeys secrets.yaml`
    on the desktop, push, and `nix flake update secrets` here.
-3. Skip the backup on the first rebuild (the services hold nothing worth
-   keeping yet): `sudo touch /run/skip-homelab-backup`, then
-   `sudo nixos-rebuild switch --flake .#server`.
+3. Rebuild without a backup (the services hold nothing worth keeping yet):
+   `nixos-rebuild`, and answer no.
 4. Copy the desktop's `~/.config/sops/age/keys.txt` to the same path on the
    homelab, and restore as above.
