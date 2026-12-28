@@ -7,7 +7,8 @@ with lib;
   config = mkIf config.features.network.tailscale.enable {
     services.tailscale.enable = true;
 
-    # Tailnet devices reach every service the host serves, as on the LAN.
+    # Tailnet devices reach every service the host serves, as on the LAN, except
+    # those bound to the LAN address only (qBittorrent's Web UI).
     networking.firewall.trustedInterfaces = [ "tailscale0" ];
   };
 }

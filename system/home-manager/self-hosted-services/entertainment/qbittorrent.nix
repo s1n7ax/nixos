@@ -12,11 +12,11 @@ let
   /**
     Lets the LAN use the Web UI without a password.
 
-    Rootless podman's port forwarder hides the real client: every connection
-    through the published port arrives from the container's own address. So the
-    bypass covers that address alone, and what limits it to the LAN is the
-    published port being bound to `lan_ip`. Sonarr and Radarr connect from
-    their own container addresses and still log in with the password.
+    Rootless podman's port forwarder hides the real client: LAN devices and the
+    server itself all arrive from the container's own address. So the bypass
+    covers that address alone, and what limits it to the LAN is the published
+    port being bound to `lan_ip`. Other containers arrive from other addresses,
+    so Sonarr and Radarr still log in with the password.
 
     With no password, the host names are what stops a website from reaching the
     Web UI through the browser (DNS rebinding), so only known ones are accepted.
