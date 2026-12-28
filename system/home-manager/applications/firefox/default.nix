@@ -2,22 +2,7 @@
 {
   imports = [
     ./profiles/s1n7ax
-    ./profiles/s1n7ax/bookmarks/cool-websites.nix
-    ./profiles/s1n7ax/bookmarks/docker.nix
-    ./profiles/s1n7ax/bookmarks/github.nix
-    ./profiles/s1n7ax/bookmarks/important-articals.nix
-    ./profiles/s1n7ax/bookmarks/learning.nix
-    ./profiles/s1n7ax/bookmarks/my-repos.nix
-    ./profiles/s1n7ax/bookmarks/neovim.nix
-    ./profiles/s1n7ax/bookmarks/nixos.nix
-    ./profiles/s1n7ax/bookmarks/other.nix
-    ./profiles/s1n7ax/bookmarks/quick-access.nix
-    ./profiles/s1n7ax/bookmarks/self-hosted.nix
-    ./profiles/s1n7ax/bookmarks/to-read.nix
-    ./profiles/s1n7ax/bookmarks/toolbar.nix
-
     ./profiles/work
-    ./profiles/work/bookmarks/toolbar.nix
 
     ./extensions.nix
     # about:config changes
@@ -92,9 +77,6 @@
       DisplayBookmarksToolbar = "always"; # alternatives: "always" or "newtab"
       DisplayMenuBar = "default-off"; # alternatives: "always", "never" or "default-on"
       SearchBar = "unified"; # alternative: "separate"
-      # NOTE: cannot make NoDefaultBookmarks true due to following issue
-      # https://github.com/nix-community/home-manager/issues/5821
-      NoDefaultBookmarks = false;
     };
   };
 }
