@@ -29,7 +29,9 @@
   };
 
   fileSystems."/storage-hdd" = {
-    device = "/dev/disk/by-uuid/58670f4d-422d-4fbc-b179-78c0cb8d0e5b";
+    # Mount by label so a replacement drive needs no config change:
+    # format it with `mkfs.ext4 -L storage-hdd`.
+    device = "/dev/disk/by-label/storage-hdd";
     fsType = "ext4";
     options = [
       "nofail"
