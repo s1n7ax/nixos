@@ -2,7 +2,8 @@
 
 Set up from an `air_zones:` line in configuration.yaml. It adds a switch per spot (my
 desk, bed, wife's desk), an automation switch, a vertical and a horizontal aim select per
-spot and a status sensor. The schedule, the sleep rules and the sweep live in `zones.py`.
+spot, a comfort select (cold, cool or normal: the target temperature) and a status
+sensor. The schedule, the sleep rules and the sweep live in `zones.py`.
 While s1n7ax is away from home, their desk is left out.
 
 It only steers the AC while the AC is on, and never turns it on. A fan or direction
@@ -110,8 +111,11 @@ class AirZones:
         self.last_step: str | None = None
         self.hold_until: datetime | None = None
         # The target temperature is set once per step and when it changes, when the AC is on.
+        self.comfort = zones.NORMAL
         self.temperature = zones.TEMPERATURE
         self.temperature_due = False
+        # A comfort picked on the dashboard is sent even while the automation is off; in memory.
+        self.temperature_asked = False
         # What was last sent to the AC, and when; in memory only.
         self.expected: zones.Setting | None = None
         self.last_command: datetime | None = None
@@ -127,6 +131,8 @@ class AirZones:
         self.away = data.get("away", False)
         self.last_step = data.get("last_step")
         self.hold_until = _time(data.get("hold_until"))
+        comfort = data.get("comfort", zones.NORMAL)
+        self.comfort = comfort if comfort in zones.COMFORT else zones.NORMAL
         self.temperature = data.get("temperature", zones.TEMPERATURE)
         self.temperature_due = data.get("temperature_due", False)
 
@@ -141,6 +147,7 @@ class AirZones:
                 "away": self.away,
                 "last_step": self.last_step,
                 "hold_until": self.hold_until and self.hold_until.isoformat(),
+                "comfort": self.comfort,
                 "temperature": self.temperature,
                 "temperature_due": self.temperature_due,
             },
@@ -203,6 +210,14 @@ class AirZones:
         self._save()
         await self.async_update()
 
+    async def async_set_comfort(self, comfort: str) -> None:
+        """Pick how cold the room is kept: sent now, even if the AC was set to it by hand."""
+        self.comfort = comfort
+        self.temperature_due = True
+        self.temperature_asked = True
+        self._save()
+        await self.async_update()
+
     async def _changed_by_user(self) -> None:
         """A tap on the dashboard: act on it now, ending any hold."""
         self.hold_until = None
@@ -244,7 +259,7 @@ class AirZones:
         if away != self.away:
             self.away = away
             self._save()
-        temperature = zones.temperature(now, self.asleep_since)
+        temperature = zones.temperature(now, self.asleep_since, self.comfort)
         if temperature != self.temperature:
             _LOGGER.info("Target temperature %s °C", temperature)
             self.temperature = temperature
@@ -263,7 +278,7 @@ class AirZones:
     async def _async_command(self, now: datetime) -> None:
         state = self.hass.states.get(self.climate)
         current = _setting(state)
-        if not self.enabled or current is None:
+        if current is None or not (self.enabled or self.temperature_asked):
             return
         target = {"entity_id": self.climate}
         if self.temperature_due:
@@ -271,8 +286,9 @@ class AirZones:
                 "set_temperature", {**target, "temperature": self.temperature}
             ):
                 self.temperature_due = False
+                self.temperature_asked = False
                 self._save()
-        if self.hold_until is not None or self.plan is None:
+        if not self.enabled or self.hold_until is not None or self.plan is None:
             return
         wanted = self.plan.setting
         # Give the AC time to report the last command back before sending it again.

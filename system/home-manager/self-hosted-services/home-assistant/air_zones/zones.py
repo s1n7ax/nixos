@@ -42,9 +42,13 @@ SLEEP_FALLBACK = time(1, 30)
 SLEEP_CONFIDENCE = 90
 GENTLE_AFTER = timedelta(hours=3)
 
-TEMPERATURE = 29
-# Late in sleep the room gets humid; a lower target makes the AC cool and dry it.
-GENTLE_TEMPERATURE = 28
+# How cold the room is kept, picked on the dashboard; normal unless picked.
+COMFORT = {"cold": 27, "cool": 28, "normal": 29}
+NORMAL = "normal"
+TEMPERATURE = COMFORT[NORMAL]
+# Late in sleep the room gets humid; a target this much lower makes the AC cool and dry it.
+GENTLE_DROP = 1
+GENTLE_TEMPERATURE = TEMPERATURE - GENTLE_DROP
 FAN_HIGH = "high"
 FAN_MEDIUM = "medium"
 HOLD = timedelta(hours=1)
@@ -141,9 +145,10 @@ def gentle(now: datetime, since: datetime | None) -> bool:
     return since is not None and now >= since + GENTLE_AFTER
 
 
-def temperature(now: datetime, since: datetime | None) -> int:
-    """The AC's target temperature for this moment."""
-    return GENTLE_TEMPERATURE if gentle(now, since) else TEMPERATURE
+def temperature(now: datetime, since: datetime | None, comfort: str = NORMAL) -> int:
+    """The AC's target temperature for this moment, at the comfort picked."""
+    base = COMFORT.get(comfort, TEMPERATURE)
+    return base - GENTLE_DROP if gentle(now, since) else base
 
 
 def plan(
