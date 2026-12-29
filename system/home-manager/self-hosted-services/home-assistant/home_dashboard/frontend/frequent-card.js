@@ -1,12 +1,19 @@
 // The Frequent tab: the office drawn in 3D (room-3d.js) with everything for the AC on it, the
 // way a car shows its climate: the air streams from the AC to where it lands and is dragged to
 // aim it, the spots light up and are tapped on and off, and the fan, swing and automation sit in
-// the room's bar under the AC. Beside it, the office lights (off, dim or bright) and who is away.
+// the room's bar under the AC, with how cold the room is kept (cold, cool or normal). Beside it, the office lights (off, dim or bright) and who is away.
 // Look: Catppuccin Mocha — peach light and sapphire air on dark surfaces.
 
 const AC = "climate.panasonic_ac_panasonic_ac";
 const STATUS = "sensor.air_zones_status";
 const AUTOMATION = "switch.air_zones_automation";
+// How cold air_zones keeps the room; late in sleep it goes a degree lower.
+const COMFORT = "select.air_zones_comfort";
+const COMFORTS = [
+  { key: "cold", name: "Cold", degrees: 27 },
+  { key: "cool", name: "Cool", degrees: 28 },
+  { key: "normal", name: "Normal", degrees: 29 },
+];
 const ROOM_TEMP = "sensor.t_office_tempeture_sensor_temperature";
 // Fills the tank in about 30 minutes; an HA automation turns it off after 30.
 const PUMP = "switch.p_water_pump";
@@ -232,7 +239,7 @@ class FrequentCard extends HTMLElement {
   }
 
   watched() {
-    return [AC, STATUS, AUTOMATION, ROOM_TEMP, PUMP, ...LIGHTS.map((l) => l.entity), ...AWAY.filter((a) => a.entity).map((a) => a.entity),
+    return [AC, STATUS, AUTOMATION, COMFORT, ROOM_TEMP, PUMP, ...LIGHTS.map((l) => l.entity), ...AWAY.filter((a) => a.entity).map((a) => a.entity),
       ...Object.keys(SPOTS).map((k) => `switch.air_zones_${k}`)];
   }
 
@@ -252,6 +259,7 @@ class FrequentCard extends HTMLElement {
       case "spot": return this.call("switch", "toggle", { entity_id: `switch.air_zones_${d.spot}` });
       case "power": return this.call("climate", this.acOn() ? "turn_off" : "turn_on", { entity_id: AC });
       case "auto": return this.call("switch", "toggle", { entity_id: AUTOMATION });
+      case "comfort": return this.call("select", "select_option", { entity_id: COMFORT, option: d.comfort });
       case "fan": return this.call("climate", "set_fan_mode", { entity_id: AC, fan_mode: d.mode });
       case "swing": {
         // Swing on an axis is its 0; off goes back to the middle of it.
@@ -469,7 +477,7 @@ class FrequentCard extends HTMLElement {
     </svg></div>`;
   }
 
-  // The bar under the room, beside the AC: fan and swing, then the automation.
+  // The bar under the room, beside the AC: fan, how cold, swing, then the automation.
   bar(states) {
     const on = this.acOn();
     const attrs = states[AC]?.attributes ?? {};
@@ -487,8 +495,16 @@ class FrequentCard extends HTMLElement {
           <div class="slider"><input type="range" min="0" max="${speeds.length - 1}" step="1" value="${Math.max(speed, 0)}" data-action="fan-speed" aria-label="Fan speed" ${off}>
             <div class="ticks">${speeds.map((m) => `<span class="${m === attrs.fan_mode ? "sel" : ""}">${m}</span>`).join("")}</div></div>
           <button class="chip ${fanAuto ? "sel" : ""}" data-action="fan" data-mode="auto" ${off}>Auto</button></div>`;
+    // Picked while the AC is off, it is sent when the AC comes on.
+    const comfort = states[COMFORT];
+    const level = `<div class="comfort" role="radiogroup" aria-label="How cold">${COMFORTS.map((c) => {
+      const sel = comfort?.state === c.key;
+      return `<button class="${c.key} ${sel ? "sel" : ""}" data-action="comfort" data-comfort="${c.key}" role="radio" aria-checked="${sel}"
+        ${comfort && comfort.state !== "unavailable" ? "" : "disabled"}><b>${c.name}</b><small>${c.degrees}°</small></button>`;
+    }).join("")}</div>`;
     return `<div class="bar">
       ${fan}
+      ${level}
       <div class="tools">
         ${swing("V", v, "up and down")}${swing("H", h, "left and right")}
         <span class="gap"></span>
@@ -630,6 +646,12 @@ const CSS = `
   /* The bar's buttons are all 40px tall, and every control is centred on the slider's track. */
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-top: 1px solid var(--line); }
   .bar .fan { flex: 1 1 260px; }
+  .comfort { flex: 1 1 250px; display: grid; grid-template-columns: repeat(3, 1fr); padding: 3px; border-radius: 999px; background: #181825; border: 1px solid var(--line); }
+  .comfort button { height: 34px; border-radius: 999px; color: var(--muted); display: flex; align-items: center; justify-content: center; gap: 5px; transition: background .2s, color .2s; }
+  .comfort b { font-weight: 500; font-size: 13px; }
+  .comfort small { font-size: 11px; font-variant-numeric: tabular-nums; opacity: .8; }
+  .comfort button { --c: var(--cool); } .comfort .cold { --c: #89b4fa; } .comfort .normal { --c: #94e2d5; }
+  .comfort .sel { background: var(--c); color: #11111b; box-shadow: 0 6px 18px -8px var(--c); }
   .tools { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; }
   .tools .gap { flex: 1; }
   .chip.icon { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; }

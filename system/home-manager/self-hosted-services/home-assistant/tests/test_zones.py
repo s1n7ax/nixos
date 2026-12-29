@@ -7,6 +7,7 @@ import pytest
 from zones import (
     BED,
     BED_SLEEP,
+    COMFORT,
     DEFAULT_AIMS,
     FAN_HIGH,
     FAN_MEDIUM,
@@ -187,6 +188,23 @@ def test_three_hours_into_sleep_the_target_drops():
     since = at(21, 0, 15)
     assert temperature(at(21, 3, 14), since) == TEMPERATURE
     assert temperature(at(21, 3, 15), since) == GENTLE_TEMPERATURE
+
+
+@pytest.mark.parametrize(
+    ("comfort", "awake", "late"),
+    [("normal", 29, 28), ("cool", 28, 27), ("cold", 27, 26)],
+)
+def test_comfort_sets_the_target_and_late_sleep_is_a_degree_lower(comfort, awake, late):
+    since = at(21, 0, 15)
+    assert temperature(at(21, 3, 14), since, comfort) == awake
+    assert temperature(at(21, 3, 15), since, comfort) == late
+    assert temperature(at(21, 12), None, comfort) == awake
+
+
+def test_normal_is_the_default_comfort():
+    assert COMFORT["normal"] == TEMPERATURE == 29
+    assert temperature(at(21, 12), None) == 29
+    assert temperature(at(21, 12), None, "gone") == 29
 
 
 def test_tuned_aims_are_used():

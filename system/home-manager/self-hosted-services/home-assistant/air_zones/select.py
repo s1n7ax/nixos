@@ -1,4 +1,5 @@
-"""Where the air goes for each spot: a vertical and a horizontal louver position."""
+"""Where the air goes for each spot (a vertical and a horizontal louver position), and how
+cold the room is kept."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
 from . import DOMAIN, AirZones
 from .entity import NAMES, AirZonesEntity
-from .zones import AIMS, HORIZONTAL, VERTICAL
+from .zones import AIMS, COMFORT, HORIZONTAL, VERTICAL
 
 AXES = (("vertical", "Vertical", VERTICAL), ("horizontal", "Horizontal", HORIZONTAL))
 
@@ -23,8 +24,29 @@ async def async_setup_platform(
 ) -> None:
     controller = hass.data[DOMAIN]
     async_add_entities(
-        AimSelect(controller, aim, axis) for aim in AIMS for axis in range(len(AXES))
+        [
+            ComfortSelect(controller),
+            *(AimSelect(controller, aim, axis) for aim in AIMS for axis in range(len(AXES))),
+        ]
     )
+
+
+class ComfortSelect(AirZonesEntity, SelectEntity):
+    """Cold, cool or normal: the target temperature, a degree lower late in sleep."""
+
+    platform_name = "select"
+    _attr_icon = "mdi:snowflake-thermometer"
+
+    def __init__(self, controller: AirZones) -> None:
+        super().__init__(controller, "comfort", "comfort")
+        self._attr_options = list(COMFORT)
+
+    @property
+    def current_option(self) -> str:
+        return self.controller.comfort
+
+    async def async_select_option(self, option: str) -> None:
+        await self.controller.async_set_comfort(option)
 
 
 class AimSelect(AirZonesEntity, SelectEntity):
