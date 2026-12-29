@@ -130,6 +130,12 @@ const swingIcon = (axis) => {
 };
 // A louver mode the plan knows: V/H 0–5.
 const known = (m) => /^[VH][0-5]$/.test(m);
+// A tap waits for HA to report what it asked for: from SHOW_AFTER ms (quicker ones don't flicker)
+// its control shows it is working, until the state arrives or WAIT runs out. The AC answers over
+// the cloud and is the slowest.
+const SHOW_AFTER = 300;
+const WAIT = { ac: 60000, other: 20000 };
+const NOTICE_MS = 6000;
 
 const ICON = {
   auto: `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16m.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>`,
@@ -177,6 +183,8 @@ class FrequentCard extends HTMLElement {
       }, 150);
     });
     this.resized = new ResizeObserver(() => this.drawRoom());
+    // What was tapped and not yet reported by HA, by control (see send()).
+    this.pending = new Map();
   }
 
   connectedCallback() {
@@ -243,8 +251,99 @@ class FrequentCard extends HTMLElement {
       ...Object.keys(SPOTS).map((k) => `switch.air_zones_${k}`)];
   }
 
-  call(domain, service, data) {
-    this._hass.callService(domain, service, data);
+  // Sends `calls` ([domain, service, data] each) and marks `key` pending until `done()` holds. The
+  // same tap again while it is pending is ignored, so nothing is sent twice; a different one
+  // replaces it, as does any new one in `group` (one of several to pick). A call HA refuses, or a
+  // state that doesn't arrive in `wait`, is said in a notice.
+  send(key, label, done, calls, { group, wait = WAIT.other } = {}) {
+    const sig = JSON.stringify(calls);
+    if (this.pending.get(key)?.sig === sig) return;
+    for (const k of this.pending.keys()) if (k === key || (group && k.startsWith(group))) this.pending.delete(k);
+    const entry = { label, done, sig, at: Date.now(), until: Date.now() + wait };
+    if (!done()) this.pending.set(key, entry);
+    for (const [domain, service, data] of calls) {
+      Promise.resolve(this._hass.callService(domain, service, data)).catch((err) => {
+        if (this.pending.get(key) === entry) this.pending.delete(key);
+        this.notice(`${label} failed: ${err?.message ?? err}`);
+      });
+    }
+    setTimeout(() => this.paint(), SHOW_AFTER);
+    setTimeout(() => this.paint(), wait + 50);
+    this.paint();
+  }
+
+  notice(text) {
+    this.toast = { text, until: Date.now() + NOTICE_MS };
+    setTimeout(() => this.paint(), NOTICE_MS + 50);
+    this.paint();
+  }
+
+  // Drops what has arrived or timed out, then marks every control (data-pk) with a pending key, or
+  // a key under it ("aim" for "aim:V"), without a render: a render resets the fan slider mid-drag.
+  paint() {
+    if (!this._hass) return;
+    const now = Date.now();
+    for (const [key, p] of this.pending) {
+      if (p.done()) this.pending.delete(key);
+      else if (now >= p.until) {
+        this.pending.delete(key);
+        this.notice(`${p.label} didn't respond`);
+      }
+    }
+    const shown = [...this.pending].filter(([, p]) => now - p.at >= SHOW_AFTER).map(([k]) => k);
+    for (const el of this.shadowRoot.querySelectorAll("[data-pk]")) {
+      const pk = el.dataset.pk;
+      const on = shown.some((k) => k === pk || k.startsWith(`${pk}:`));
+      el.classList.toggle("pending", on);
+      el.setAttribute("aria-busy", String(on));
+    }
+    const toast = this.shadowRoot.querySelector(".toast");
+    if (toast) {
+      const show = !!this.toast && now < this.toast.until;
+      toast.textContent = show ? this.toast.text : "";
+      toast.classList.toggle("show", show);
+    }
+  }
+
+  state(id) {
+    return this._hass.states[id]?.state;
+  }
+
+  switchTo(key, label, entity, want, domain = "switch") {
+    this.send(key, label, () => this.state(entity) === want, [[domain, `turn_${want}`, { entity_id: entity }]]);
+  }
+
+  power(want) {
+    this.send("power", "The AC", () => this.acOn() === want, [["climate", want ? "turn_on" : "turn_off", { entity_id: AC }]], { wait: WAIT.ac });
+  }
+
+  lightsTo(want) {
+    this.send("lights", "The office lights", () => this.lightsOn() === want,
+      [["light", want ? "turn_on" : "turn_off", { entity_id: LIGHTS.map((l) => l.entity) }]]);
+  }
+
+  fanTo(mode) {
+    this.send(mode === "auto" ? "fan:auto" : "fan:speed", "The fan", () => this._hass.states[AC]?.attributes.fan_mode === mode,
+      [["climate", "set_fan_mode", { entity_id: AC, fan_mode: mode }]], { group: "fan:", wait: WAIT.ac });
+  }
+
+  comfortTo(level) {
+    this.send(`comfort:${level}`, "How cold", () => this.state(COMFORT) === level,
+      [["select", "select_option", { entity_id: COMFORT, option: level }]], { group: "comfort:" });
+  }
+
+  levelTo(entity, level) {
+    const name = LIGHTS.find((l) => l.entity === entity)?.name ?? "The light";
+    this.send(`level:${entity}:${level}`, `${name}'s light`, () => this.level(entity) === level,
+      [level === "off" ? ["light", "turn_off", { entity_id: entity }] : ["light", "turn_on", { entity_id: entity, brightness_pct: LEVELS[level] }]],
+      { group: `level:${entity}:` });
+  }
+
+  // A light's step: off, dim or bright.
+  level(entity) {
+    const st = this._hass.states[entity];
+    const pct = st?.state === "on" ? Math.round(((st.attributes.brightness ?? 255) / 255) * 100) : 0;
+    return !pct ? "off" : pct <= DIM_UPTO ? "dim" : "bright";
   }
 
   onClick(ev) {
@@ -256,20 +355,22 @@ class FrequentCard extends HTMLElement {
       case "pump": return this.pump();
       case "confirm-yes": { const run = this.confirming.run; this.confirming = null; this.render(); return run(); }
       case "confirm-no": this.confirming = null; return this.render();
-      case "spot": return this.call("switch", "toggle", { entity_id: `switch.air_zones_${d.spot}` });
-      case "power": return this.call("climate", this.acOn() ? "turn_off" : "turn_on", { entity_id: AC });
-      case "auto": return this.call("switch", "toggle", { entity_id: AUTOMATION });
-      case "comfort": return this.call("select", "select_option", { entity_id: COMFORT, option: d.comfort });
-      case "fan": return this.call("climate", "set_fan_mode", { entity_id: AC, fan_mode: d.mode });
+      case "spot": {
+        const id = `switch.air_zones_${d.spot}`;
+        return this.switchTo(`spot:${d.spot}`, SPOTS[d.spot].name, id, this.state(id) === "on" ? "off" : "on");
+      }
+      case "power": return this.power(!this.acOn());
+      case "auto": return this.switchTo("auto", "The automation", AUTOMATION, this.state(AUTOMATION) === "on" ? "off" : "on");
+      case "fan": return this.fanTo(d.mode);
+      case "comfort": return this.comfortTo(d.comfort);
       case "swing": {
         // Swing on an axis is its 0; off goes back to the middle of it.
         const [v, h] = this.aim();
         return this.aimAt(d.axis === "V" ? (v ? 0 : 3) : v, d.axis === "H" ? (h ? 0 : 3) : h);
       }
-      case "level": return d.level === "off" ? this.call("light", "turn_off", { entity_id: d.entity })
-        : this.call("light", "turn_on", { entity_id: d.entity, brightness_pct: LEVELS[d.level] });
+      case "level": return this.levelTo(d.entity, d.level);
       // On without a level: light_memory brings each back as it was last set.
-      case "lights": return this.call("light", this.lightsOn() ? "turn_off" : "turn_on", { entity_id: LIGHTS.map((l) => l.entity) });
+      case "lights": return this.lightsTo(!this.lightsOn());
       case "away": return this.setAway(d.mode);
     }
   }
@@ -289,8 +390,10 @@ class FrequentCard extends HTMLElement {
   aimAt(v, h) {
     const [cv, ch] = this.aim();
     this.sent = { aim: [v, h], until: Date.now() + 15000 };
-    if (v !== cv) this.call("climate", "set_swing_mode", { entity_id: AC, swing_mode: `V${v}` });
-    if (h !== ch) this.call("climate", "set_swing_horizontal_mode", { entity_id: AC, swing_horizontal_mode: `H${h}` });
+    const axis = (key, attr, service, mode) => this.send(`aim:${key}`, "The louvers", () => this._hass.states[AC]?.attributes[attr] === mode,
+      [["climate", service, { entity_id: AC, [attr]: mode }]], { wait: WAIT.ac });
+    if (v !== cv) axis("V", "swing_mode", "set_swing_mode", `V${v}`);
+    if (h !== ch) axis("H", "swing_horizontal_mode", "set_swing_horizontal_mode", `H${h}`);
   }
 
   // Dragging the air's landing point snaps it to the nearest louver position and sends it on drop.
@@ -341,7 +444,7 @@ class FrequentCard extends HTMLElement {
 
   setSpeed(input) {
     const speeds = (this._hass.states[AC]?.attributes.fan_modes ?? FANS).filter((m) => !["off", "auto"].includes(m));
-    this.call("climate", "set_fan_mode", { entity_id: AC, fan_mode: speeds[Number(input.value)] });
+    this.fanTo(speeds[Number(input.value)]);
   }
 
   onChange(ev) {
@@ -354,25 +457,30 @@ class FrequentCard extends HTMLElement {
 
   // Off takes the office lights with it; on brings back only the AC.
   allPower() {
-    if (!this.acOn()) return this.call("climate", "turn_on", { entity_id: AC });
-    this.call("climate", "turn_off", { entity_id: AC });
-    this.call("light", "turn_off", { entity_id: LIGHTS.map((l) => l.entity) });
+    if (!this.acOn()) return this.power(true);
+    this.power(false);
+    if (this.lightsOn()) this.lightsTo(false);
   }
 
   // Stopping the pump early, or filling a tank that was filled in the last day, is asked first.
   async pump() {
+    if (this.pending.has("pump")) return;
     if (this._hass.states[PUMP]?.state === "on") {
-      return this.ask("Turn off the water pump?", "The tank may not be full yet.", "Turn off", () => this.call("switch", "turn_off", { entity_id: PUMP }));
+      return this.ask("Turn off the water pump?", "The tank may not be full yet.", "Turn off", () => this.pumpTo("off"));
     }
     let ran;
     try {
       ran = await this.lastPumpRun();
     } catch {
-      return this.ask("Turn on the water pump?", "Couldn't check when it last ran.", "Turn on", () => this.call("switch", "turn_on", { entity_id: PUMP }));
+      return this.ask("Turn on the water pump?", "Couldn't check when it last ran.", "Turn on", () => this.pumpTo("on"));
     }
-    if (!ran) return this.call("switch", "turn_on", { entity_id: PUMP });
+    if (!ran) return this.pumpTo("on");
     const when = ran.toDateString() === new Date().toDateString() ? `today at ${clock(ran)}` : `yesterday at ${clock(ran)}`;
-    this.ask("Run the water pump again?", `It already ran ${when}. The tank is probably still full.`, "Turn on", () => this.call("switch", "turn_on", { entity_id: PUMP }));
+    this.ask("Run the water pump again?", `It already ran ${when}. The tank is probably still full.`, "Turn on", () => this.pumpTo("on"));
+  }
+
+  pumpTo(want) {
+    this.switchTo("pump", "The water pump", PUMP, want);
   }
 
   // When the pump last started in the past 24 hours, or null.
@@ -399,10 +507,9 @@ class FrequentCard extends HTMLElement {
   }
 
   setAway(key) {
-    for (const a of AWAY.filter((m) => m.entity)) {
-      const want = a.key === key ? "on" : "off";
-      if (this._hass.states[a.entity]?.state !== want) this.call("input_boolean", `turn_${want}`, { entity_id: a.entity });
-    }
+    const modes = AWAY.filter((m) => m.entity).map((a) => [a.entity, a.key === key ? "on" : "off"]);
+    const calls = modes.filter(([id, want]) => this.state(id) !== want).map(([id, want]) => ["input_boolean", `turn_${want}`, { entity_id: id }]);
+    this.send(`away:${key}`, AWAY.find((a) => a.key === key).name, () => modes.every(([id, want]) => this.state(id) === want), calls, { group: "away:" });
   }
 
   acOn() {
@@ -447,7 +554,7 @@ class FrequentCard extends HTMLElement {
     return `<g class="grid">${grid}</g>
       <g class="air ${fan === "low" ? "slow" : ""} ${sweep ? "sweep" : ""}" style="--w:${width}">
         <path d="${path}">${d}</path><path d="${path}" class="b">${d}</path><path d="${path}" class="c">${d}</path>${ringEl}</g>
-      <g class="handle" transform="translate(${fixed(view.at(at, LAND_Y))})" role="slider" aria-label="Drag to aim the air"><circle class="hit" r="7"/><circle class="knob" r="2.4"/></g>`;
+      <g class="handle" data-pk="aim" transform="translate(${fixed(view.at(at, LAND_Y))})" role="slider" aria-label="Drag to aim the air"><circle class="hit" r="7"/><circle class="knob" r="2.4"/></g>`;
   }
 
   plan(states) {
@@ -459,7 +566,7 @@ class FrequentCard extends HTMLElement {
       const [x, y, w, h] = s.rect;
       // The name sits on the floor along the spot's edge nearest the camera, clear of the air.
       const [lx, ly] = [view.at([x + w / 2, y]), view.at([x + w / 2, y + h])].reduce((a, b) => (b[1] > a[1] ? b : a));
-      return `<g class="spot ${active ? "on" : ""}" data-action="spot" data-spot="${k}" role="button" aria-label="${s.name}" aria-pressed="${active}">
+      return `<g class="spot ${active ? "on" : ""}" data-action="spot" data-spot="${k}" data-pk="spot:${k}" role="button" aria-label="${s.name}" aria-pressed="${active}">
         ${polygon(outline(view, s.rect, 0, SPOT_H))}
         <text x="${lx.toFixed(2)}" y="${(ly - 1.2).toFixed(2)}">${s.name}</text></g>`;
     }).join("");
@@ -471,7 +578,7 @@ class FrequentCard extends HTMLElement {
       <svg class="plan" viewBox="0 0 ${PLAN[0]} ${(PLAN[0] / view.aspect).toFixed(2)}" role="img" aria-label="Office plan">
       <rect class="room" x="1" y="1" width="${PLAN[0] - 2}" height="${PLAN[1] - 2}" rx="1.5"/>
       ${spots}
-      <g class="ac ${on ? "on" : ""}" data-action="power" role="button" aria-label="AC power">${polygon(ac)}
+      <g class="ac ${on ? "on" : ""}" data-action="power" data-pk="power" role="button" aria-label="AC power">${polygon(ac)}
         <text x="${(acRight + 1.5).toFixed(2)}" y="${((acTop + acBottom) / 2 + 1).toFixed(2)}">AC</text></g>
       ${air}
     </svg></div>`;
@@ -486,20 +593,20 @@ class FrequentCard extends HTMLElement {
     // The AC's controls are disabled while it is off.
     const off = on ? "" : "disabled";
     const swing = (axis, value, label) =>
-      `<button class="chip icon ${value === 0 ? "sel" : ""}" data-action="swing" data-axis="${axis}" aria-pressed="${value === 0}" aria-label="Swing ${label}" title="Swing ${label}" ${off}>${swingIcon(axis)}</button>`;
+      `<button class="chip icon ${value === 0 ? "sel" : ""}" data-action="swing" data-axis="${axis}" data-pk="aim:${axis}" aria-pressed="${value === 0}" aria-label="Swing ${label}" title="Swing ${label}" ${off}>${swingIcon(axis)}</button>`;
     // The slider runs through the AC's speeds; auto sits beside it, as it is not a speed.
     const speeds = (attrs.fan_modes ?? FANS).filter((m) => !["off", "auto"].includes(m));
     const fanAuto = attrs.fan_mode === "auto";
     const speed = speeds.indexOf(attrs.fan_mode);
     const fan = `<div class="fan ${fanAuto ? "auto" : ""}">
-          <div class="slider"><input type="range" min="0" max="${speeds.length - 1}" step="1" value="${Math.max(speed, 0)}" data-action="fan-speed" aria-label="Fan speed" ${off}>
+          <div class="slider" data-pk="fan:speed"><input type="range" min="0" max="${speeds.length - 1}" step="1" value="${Math.max(speed, 0)}" data-action="fan-speed" aria-label="Fan speed" ${off}>
             <div class="ticks">${speeds.map((m) => `<span class="${m === attrs.fan_mode ? "sel" : ""}">${m}</span>`).join("")}</div></div>
-          <button class="chip ${fanAuto ? "sel" : ""}" data-action="fan" data-mode="auto" ${off}>Auto</button></div>`;
+          <button class="chip ${fanAuto ? "sel" : ""}" data-action="fan" data-mode="auto" data-pk="fan:auto" ${off}>Auto</button></div>`;
     // Picked while the AC is off, it is sent when the AC comes on.
     const comfort = states[COMFORT];
     const level = `<div class="comfort" role="radiogroup" aria-label="How cold">${COMFORTS.map((c) => {
       const sel = comfort?.state === c.key;
-      return `<button class="${c.key} ${sel ? "sel" : ""}" data-action="comfort" data-comfort="${c.key}" role="radio" aria-checked="${sel}"
+      return `<button class="${c.key} ${sel ? "sel" : ""}" data-action="comfort" data-comfort="${c.key}" data-pk="comfort:${c.key}" role="radio" aria-checked="${sel}"
         ${comfort && comfort.state !== "unavailable" ? "" : "disabled"}><b>${c.name}</b><small>${c.degrees}°</small></button>`;
     }).join("")}</div>`;
     return `<div class="bar">
@@ -508,7 +615,7 @@ class FrequentCard extends HTMLElement {
       <div class="tools">
         ${swing("V", v, "up and down")}${swing("H", h, "left and right")}
         <span class="gap"></span>
-        <button class="automation ${auto ? "on" : ""}" data-action="auto" role="switch" aria-checked="${auto}" aria-label="Automation">${ICON.auto}<i></i></button>
+        <button class="automation ${auto ? "on" : ""}" data-action="auto" data-pk="auto" role="switch" aria-checked="${auto}" aria-label="Automation">${ICON.auto}<i></i></button>
       </div>
     </div>`;
   }
@@ -533,11 +640,11 @@ class FrequentCard extends HTMLElement {
           </div>
           <div class="head-right">
             <div class="head-button">
-              <button class="power pump ${pump?.state === "on" ? "on" : ""}" data-action="pump" aria-label="Water pump" ${pump && pump.state !== "unavailable" ? "" : "disabled"}>${ICON.pump}</button>
+              <button class="power pump ${pump?.state === "on" ? "on" : ""}" data-action="pump" data-pk="pump" aria-label="Water pump" ${pump && pump.state !== "unavailable" ? "" : "disabled"}>${ICON.pump}</button>
               <span class="setpoint">${pump?.state === "on" ? `Pump till ${clock(new Date(new Date(pump.last_changed).getTime() + PUMP_MINUTES * 60000))}` : "Pump"}</span>
             </div>
             <div class="head-button">
-              <button class="power ${on ? "on" : ""}" data-action="all-power" aria-label="AC and office lights power">${ICON.power}</button>
+              <button class="power ${on ? "on" : ""}" data-action="all-power" data-pk="power" aria-label="AC and office lights power">${ICON.power}</button>
               <span class="setpoint">${on && attrs.temperature != null ? `${attrs.temperature}° set` : "off"}</span>
             </div>
           </div>
@@ -550,8 +657,10 @@ class FrequentCard extends HTMLElement {
       ${ask ? `<div class="scrim" data-action="confirm-no"><div class="dialog" data-action="dialog" role="alertdialog" aria-modal="true" aria-label="${escape(ask.title)}">
         <h2>${escape(ask.title)}</h2><p>${escape(ask.text)}</p>
         <div class="actions"><button data-action="confirm-no">Cancel</button><button class="yes" data-action="confirm-yes">${escape(ask.yes)}</button></div>
-      </div></div>` : ""}`;
+      </div></div>` : ""}
+      <div class="toast" role="status" aria-live="polite"></div>`;
     this.drawRoom();
+    this.paint();
   }
 
   // The office lights in one panel: each light off, dim or bright, and both on or off at once.
@@ -560,9 +669,9 @@ class FrequentCard extends HTMLElement {
       const st = states[entity];
       const gone = !st || st.state === "unavailable";
       const pct = st?.state === "on" ? Math.round(((st.attributes.brightness ?? 255) / 255) * 100) : 0;
-      const level = !pct ? "off" : pct <= DIM_UPTO ? "dim" : "bright";
+      const level = this.level(entity);
       const rgb = lightColor(st);
-      const steps = ["off", "dim", "bright"].map((k) => `<button class="${k} ${k === level ? "sel" : ""}" data-action="level" data-entity="${entity}" data-level="${k}"
+      const steps = ["off", "dim", "bright"].map((k) => `<button class="${k} ${k === level ? "sel" : ""}" data-action="level" data-entity="${entity}" data-level="${k}" data-pk="level:${entity}:${k}"
         aria-pressed="${k === level}" ${gone ? "disabled" : ""}>${k[0].toUpperCase() + k.slice(1)}</button>`).join("");
       return `<div class="row ${level} ${gone ? "gone" : ""}" style="${rgb ? `--glow:rgb(${rgb.join(",")})` : ""}">
         <div class="name"><i></i><b>${name}</b><small>${gone ? "Unavailable" : pct ? `${pct}%` : "Off"}</small></div>
@@ -571,14 +680,14 @@ class FrequentCard extends HTMLElement {
     const on = LIGHTS.filter((l) => states[l.entity]?.state === "on").map((l) => l.name);
     return `<section class="card lights ${on.length ? "on" : ""}">
       <div class="card-head"><div><h2>Office lights</h2><small>${on.length ? `${on.join(" and ")} on` : "All off"}</small></div>
-        <button class="power ${on.length ? "warm" : ""}" data-action="lights" aria-label="All office lights">${ICON.power}</button></div>
+        <button class="power ${on.length ? "warm" : ""}" data-action="lights" data-pk="lights" aria-label="All office lights">${ICON.power}</button></div>
       ${rows}</section>`;
   }
 
   awayHtml() {
     const away = this.away();
     return `<section class="card away" role="radiogroup" aria-label="Away mode">${AWAY.map((a) => `<button class="mode ${a.key} ${a.key === away ? "sel" : ""}"
-      data-action="away" data-mode="${a.key}" role="radio" aria-checked="${a.key === away}"><i>${ICON[a.key]}</i><b>${a.name}</b><span class="dot"></span></button>`).join("")}</section>`;
+      data-action="away" data-mode="${a.key}" data-pk="away:${a.key}" role="radio" aria-checked="${a.key === away}"><i>${ICON[a.key]}</i><b>${a.name}</b><span class="dot"></span></button>`).join("")}</section>`;
   }
 }
 
@@ -713,6 +822,33 @@ const CSS = `
   .mode.sel i { background: var(--c); color: #11111b; }
   .mode.sel .dot { border-color: var(--c); }
   .mode.sel .dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  /* Waiting for HA to report a tap: a ring turns round the round buttons, a sheen runs across the
+     others, the away dot spins and the plan's pieces get a running outline. */
+  .power, .chip, .automation, .steps button, .mode, .comfort button { position: relative; }
+  .chip, .automation, .steps button, .mode { overflow: hidden; }
+  .pending { cursor: progress; }
+  .power.pending::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid transparent;
+    border-top-color: var(--cool); border-right-color: var(--cool); animation: spin .9s linear infinite; }
+  .power.warm.pending::after { border-top-color: var(--warm); border-right-color: var(--warm); }
+  button.pending:not(.power)::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    box-shadow: inset 0 0 0 1px rgba(116,199,236,.55); background: linear-gradient(100deg, transparent 30%, rgba(205,214,244,.2) 50%, transparent 70%) 0 0 / 250% 100%;
+    animation: sheen 1.2s linear infinite; }
+  .mode.pending .dot { border-color: var(--c); border-top-color: transparent; animation: spin .8s linear infinite; }
+  .slider.pending input { animation: breathe .9s ease-in-out infinite alternate; }
+  .spot.pending polygon, .solid .spot.pending polygon, .ac.pending polygon { stroke: var(--cool); stroke-width: .4; stroke-dasharray: 1.2 1; animation: march .8s linear infinite; }
+  .spot.pending text, .ac.pending text, .handle.pending .knob { animation: breathe .9s ease-in-out infinite alternate; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes sheen { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+  @keyframes breathe { from { opacity: 1; } to { opacity: .35; } }
+  @keyframes march { to { stroke-dashoffset: -4.4; } }
+  @media (prefers-reduced-motion: reduce) {
+    .pending::before, .pending::after, .pending .dot, .pending input, .pending polygon, .pending text, .pending .knob { animation: none; }
+    .slider.pending input, .spot.pending text, .ac.pending text, .handle.pending .knob { opacity: .5; }
+  }
+  .toast { position: fixed; left: 50%; bottom: 24px; z-index: 11; transform: translate(-50%, 16px); max-width: calc(100% - 32px);
+    padding: 10px 16px; border-radius: 12px; background: #313244; color: var(--ink); border: 1px solid #f38ba8;
+    box-shadow: 0 12px 40px rgba(0,0,0,.5); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
   @media (min-width: 900px) {
     /* The room takes the left column from the top, as tall as the screen allows; the header sits over the lights. */
     .page { max-width: 1240px; padding: 28px 32px 32px; gap: 18px 28px; align-items: start;
