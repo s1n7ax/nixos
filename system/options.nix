@@ -817,7 +817,7 @@ with lib;
             enable = mkOption {
               type = types.bool;
               default = false;
-              description = "Home Assistant MCP server (ha-mcp); reads its long-lived access token from the sops secret home-assistant/mcp_token";
+              description = "Home Assistant MCP server (ha-mcp), installed as home-assistant-mcp and started only by the nixos repo's .mcp.json; reads its long-lived access token from the sops secret home-assistant/mcp_token";
             };
             url = mkOption {
               type = types.str;
