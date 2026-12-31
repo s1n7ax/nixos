@@ -13,8 +13,8 @@ let
     sops at launch so it never lands in the store or a generated MCP config.
 
     It goes on PATH instead of the global server list: only this repo's
-    .mcp.json (Claude Code) and .pi/mcp.json (Pi) start it, so Home Assistant
-    tools show up in this project and nowhere else.
+    .mcp.json starts it, so Home Assistant tools show up in this project and
+    nowhere else. Pi's built-in MCP doesn't read .mcp.json, so Pi goes without.
   */
   homeAssistantMcp = pkgs.writeShellScriptBin "home-assistant-mcp" ''
     set -eu
