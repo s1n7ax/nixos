@@ -8,9 +8,15 @@ let
   ai = config.features.development.ai;
   cfg = ai.mcp;
 
-  # ha-mcp only takes credentials from the environment. Read the token from
-  # sops at launch so it never lands in the store or a generated MCP config.
-  homeAssistantMcp = pkgs.writeShellScript "home-assistant-mcp" ''
+  /**
+    ha-mcp only takes credentials from the environment. Read the token from
+    sops at launch so it never lands in the store or a generated MCP config.
+
+    It goes on PATH instead of the global server list: only this repo's
+    .mcp.json (Claude Code) and .pi/mcp.json (Pi) start it, so Home Assistant
+    tools show up in this project and nowhere else.
+  */
+  homeAssistantMcp = pkgs.writeShellScriptBin "home-assistant-mcp" ''
     set -eu
     export HOMEASSISTANT_URL=${lib.escapeShellArg cfg.home-assistant.url}
     HOMEASSISTANT_TOKEN="$(< ${lib.escapeShellArg config.sops.secrets."home-assistant/mcp_token".path})"
@@ -118,9 +124,6 @@ let
     // lib.optionalAttrs cfg.digitalocean.enable {
       digitalocean.url = "https://mcp.digitalocean.com/mcp";
     }
-    // lib.optionalAttrs cfg.home-assistant.enable {
-      home-assistant.command = "${homeAssistantMcp}";
-    }
     // lib.optionalAttrs cfg.slack.enable {
       slack.url = slackUrl;
     };
@@ -204,6 +207,7 @@ in
 
       (lib.mkIf cfg.home-assistant.enable {
         sops.secrets."home-assistant/mcp_token" = { };
+        home.packages = [ homeAssistantMcp ];
       })
     ]
   );
