@@ -4,8 +4,8 @@
   pkgs,
   ...
 }:
-# The remote-agent app (doc/adr/0003): a Chrome app window for the
-# remote-agent board, and the only thing on the machine that reaches the
+# The Sprintmind app (doc/adr/0003): a Chrome app window for the
+# Sprintmind board, and the only thing on the machine that reaches the
 # tailnet. tailscaled runs as the user in userspace networking mode, so it
 # creates no network interface, routes or DNS settings and only offers a
 # SOCKS5 proxy on 127.0.0.1, which the app's own Chrome profile uses. Shields
@@ -15,11 +15,11 @@
 # sign-in" (or `tailscale up --shields-up --hostname=<hostname>`). The
 # `tailscale` command talks to this daemon.
 #
-# Journal: `journalctl --user -u remote-agent-tailscaled`.
+# Journal: `journalctl --user -u sprintmind-tailscaled`.
 let
-  cfg = config.features.desktop.remote-agent;
+  cfg = config.features.desktop.sprintmind;
 
-  remote-agent = pkgs.callPackage ./package.nix {
+  sprintmind = pkgs.callPackage ./package.nix {
     inherit (cfg) url hostname proxyPort;
   };
 
@@ -33,17 +33,17 @@ in
     assertions = [
       {
         assertion = !config.features.network.tailscale.enable;
-        message = "features.desktop.remote-agent keeps the tailnet to the remote-agent app (doc/adr/0003); it cannot be combined with the system-wide features.network.tailscale.";
+        message = "features.desktop.sprintmind keeps the tailnet to the Sprintmind app (doc/adr/0003); it cannot be combined with the system-wide features.network.tailscale.";
       }
     ];
 
     home.packages = [
-      remote-agent
+      sprintmind
       tailscale
     ];
 
-    systemd.user.services.remote-agent-tailscaled = {
-      Unit.Description = "Tailscale for the remote-agent app (userspace networking, SOCKS5 proxy only)";
+    systemd.user.services.sprintmind-tailscaled = {
+      Unit.Description = "Tailscale for the Sprintmind app (userspace networking, SOCKS5 proxy only)";
       Service = {
         # %S/tailscale and %t/tailscale are the StateDirectory and
         # RuntimeDirectory below (~/.local/state, $XDG_RUNTIME_DIR).
@@ -62,10 +62,10 @@ in
       Install.WantedBy = [ "default.target" ];
     };
 
-    xdg.desktopEntries.remote-agent = {
-      name = "Remote Agent";
-      comment = "The remote-agent board, over the tailnet";
-      exec = "${remote-agent}/bin/remote-agent open";
+    xdg.desktopEntries.sprintmind = {
+      name = "Sprintmind";
+      comment = "The Sprintmind board, over the tailnet";
+      exec = "${sprintmind}/bin/sprintmind open";
       icon = "applications-internet";
       terminal = false;
       categories = [

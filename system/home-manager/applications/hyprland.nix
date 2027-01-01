@@ -12,13 +12,10 @@ let
   voice-indicator = pkgs.callPackage ./hyprland/voice-indicator { };
   powerProfile = config.features.hardware.power-profile;
 
-  # Opened at login: the remote-agent app where it exists, a terminal
+  # Opened at login: the Sprintmind app where it exists, a terminal
   # otherwise. SUPER + Return still opens a terminal.
   loginApp =
-    if config.features.desktop.remote-agent.enable then
-      "remote-agent open"
-    else
-      config.settings.terminal;
+    if config.features.desktop.sprintmind.enable then "sprintmind open" else config.settings.terminal;
 
   monitor = {
     output = "";

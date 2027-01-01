@@ -1,7 +1,7 @@
-# remote-agent: the remote-agent app and its tailnet connection (doc/adr/0003).
+# sprintmind: the Sprintmind app and its tailnet connection (doc/adr/0003).
 #
 # The desktop reaches the tailnet only through a user-level tailscaled in
-# userspace networking mode (the remote-agent-tailscaled user unit): no
+# userspace networking mode (the sprintmind-tailscaled user unit): no
 # network interface, no routes, no DNS changes, just a SOCKS5 proxy on
 # 127.0.0.1. The app is a Chrome app window with its own profile pointed at
 # that proxy, so it is the only thing that reaches the tailnet.
@@ -20,19 +20,19 @@
 # States: connected, disconnected, connecting, needs-sign-in, failed. The bar
 # shows needs-sign-in and failed as one state.
 #
-# Set by the Nix wrapper: REMOTE_AGENT_URL, REMOTE_AGENT_PROXY,
-# REMOTE_AGENT_HOSTNAME, REMOTE_AGENT_CONNECT_TIMEOUT (seconds),
-# REMOTE_AGENT_BAR_SIGNAL (Waybar's signal for the item, SIGRTMIN+n).
+# Set by the Nix wrapper: SPRINTMIND_URL, SPRINTMIND_PROXY,
+# SPRINTMIND_HOSTNAME, SPRINTMIND_CONNECT_TIMEOUT (seconds),
+# SPRINTMIND_BAR_SIGNAL (Waybar's signal for the item, SIGRTMIN+n).
 
-url=${REMOTE_AGENT_URL:?}
-proxy=${REMOTE_AGENT_PROXY:?}
-node_name=${REMOTE_AGENT_HOSTNAME:?}
-connect_timeout=${REMOTE_AGENT_CONNECT_TIMEOUT:-15}
-bar_signal=${REMOTE_AGENT_BAR_SIGNAL:-}
+url=${SPRINTMIND_URL:?}
+proxy=${SPRINTMIND_PROXY:?}
+node_name=${SPRINTMIND_HOSTNAME:?}
+connect_timeout=${SPRINTMIND_CONNECT_TIMEOUT:-15}
+bar_signal=${SPRINTMIND_BAR_SIGNAL:-}
 
 runtime_dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 socket=$runtime_dir/tailscale/tailscaled.sock
-state_dir=$runtime_dir/remote-agent
+state_dir=$runtime_dir/sprintmind
 # A connect in progress: holds the PID of the process running it.
 connecting_file=$state_dir/connecting
 # The last connect failed: holds the reason. Cleared by the next connect, a
@@ -40,14 +40,14 @@ connecting_file=$state_dir/connecting
 failed_file=$state_dir/failed
 lock_file=$state_dir/lock
 login_log=$state_dir/login.log
-profile_dir=${XDG_DATA_HOME:-$HOME/.local/share}/remote-agent/chrome
+profile_dir=${XDG_DATA_HOME:-$HOME/.local/share}/sprintmind/chrome
 
 # Every `up` names every setting, and --reset drops any other, so a setting
 # changed by hand cannot make `up` refuse to run.
 up_flags=(--reset --shields-up "--hostname=$node_name")
 
 die() {
-  printf 'remote-agent: %s\n' "$*" >&2
+  printf 'sprintmind: %s\n' "$*" >&2
   exit 1
 }
 
@@ -109,7 +109,7 @@ refresh_bar() {
 }
 
 notify() {
-  notify-send -a "Remote agent" "$@" 2>/dev/null || true
+  notify-send -a "Sprintmind" "$@" 2>/dev/null || true
 }
 
 fail() {
@@ -127,7 +127,7 @@ cmd_connect() {
   exec 9>"$lock_file"
   # Returns rather than exits, so `open` still opens the window.
   if ! flock -w $((connect_timeout + 10)) 9; then
-    printf 'remote-agent: another connect is still running\n' >&2
+    printf 'sprintmind: another connect is still running\n' >&2
     return 1
   fi
   backend=$(backend_state)
@@ -142,7 +142,7 @@ cmd_connect() {
 
   case $backend in
     Unreachable)
-      fail "The remote-agent tailscaled is not running (systemctl --user status remote-agent-tailscaled)."
+      fail "The Sprintmind tailscaled is not running (systemctl --user status sprintmind-tailscaled)."
       return
       ;;
     NeedsLogin | NeedsMachineAuth)
@@ -202,7 +202,7 @@ cmd_bar() {
     connected)
       text="󰖂"
       class=connected
-      tooltip="Tailscale: connected (remote-agent app only)"$'\n'"Click to disconnect"
+      tooltip="Tailscale: connected (Sprintmind app only)"$'\n'"Click to disconnect"
       ;;
     disconnected)
       text="󰖂 off"
@@ -259,12 +259,12 @@ cmd_open() {
     --proxy-server="$proxy" \
     --no-first-run \
     --no-default-browser-check \
-    --class=remote-agent \
+    --class=sprintmind \
     --app="$url"
 }
 
 usage() {
-  echo "usage: remote-agent open|status|bar|click|connect|disconnect|login" >&2
+  echo "usage: sprintmind open|status|bar|click|connect|disconnect|login" >&2
   exit 2
 }
 

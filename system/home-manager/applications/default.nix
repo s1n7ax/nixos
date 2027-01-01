@@ -17,7 +17,7 @@
     ./zellij.nix
     ./tmux.nix
     ./read-aloud
-    ./remote-agent
+    ./sprintmind
     ./top-bar
 
     # dev modules that still carry non-package config (sessionVariables, programs.*, …)

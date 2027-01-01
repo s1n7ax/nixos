@@ -188,9 +188,9 @@
         # and power-watch's disk sampling, run against fake data.
         power-profile = pkgs.callPackage ./system/nixos/hardware/power-profile/check.nix { };
 
-        # The remote-agent app's tailnet control and launcher, run against a
+        # The Sprintmind app's tailnet control and launcher, run against a
         # fake tailscale and Chrome.
-        remote-agent = pkgs.callPackage ./system/home-manager/applications/remote-agent/check.nix { };
+        sprintmind = pkgs.callPackage ./system/home-manager/applications/sprintmind/check.nix { };
 
         # The top bar's Bluetooth and Wi-Fi menus; building them shellchecks them.
         top-bar-menus =
