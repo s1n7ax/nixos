@@ -571,6 +571,10 @@ with lib;
         enable = mkEnableOption "the SONOFF Dongle-M reboot monitor (records every coordinator reboot and sends a Home Assistant notification for each)";
       };
 
+      sprintmind = {
+        enable = mkEnableOption "the Sprintmind board for coding agents, in a VM of its own that only the tailnet reaches and that reaches the internet but nothing at home";
+      };
+
       backup = {
         enable = mkEnableOption "an encrypted backup of the homelab services' settings and data to the homelab's Dropbox App folder, taken before a rebuild when `nixos-rebuild` (homelab-rebuild) asks and you answer yes (doc/homelab-backup.md)";
       };

@@ -206,6 +206,23 @@
         "url": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz"
       }
     },
+    "nixpkgs-claude": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797913006,
+        "narHash": "sha256-NW/PEJcAqGxigup9q0sJuM5s34sw3j9LM1Aat+v42LI=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "46e76fca58a96583d4a8b513a3a22c7f0c7dbe26",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "46e76fca58a96583d4a8b513a3a22c7f0c7dbe26",
+        "type": "github"
+      }
+    },
     "nixpkgs-unstable": {
       "locked": {
         "lastModified": 1796840808,
@@ -266,6 +283,22 @@
       "original": {
         "owner": "NixOS",
         "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_5": {
+      "locked": {
+        "lastModified": 1797460341,
+        "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
         "repo": "nixpkgs",
         "type": "github"
       }
@@ -357,16 +390,17 @@
         "qmd": "qmd",
         "quadlet-nix": "quadlet-nix",
         "secrets": "secrets",
-        "sops-nix": "sops-nix"
+        "sops-nix": "sops-nix",
+        "sprintmind": "sprintmind"
       }
     },
     "secrets": {
       "flake": false,
       "locked": {
-        "lastModified": 1795314024,
-        "narHash": "sha256-tTP8mROY0r5uWd8PlTRKmzc6C2SFy39gfzXNPMd1B+w=",
+        "lastModified": 1798817124,
+        "narHash": "sha256-BnlcxwoWHMrq0gxKnvbDV8pXZjEIpx5l9EZuhqtYjos=",
         "ref": "main",
-        "rev": "8704064952bd984f6d0bb1e421846e65b9978180",
+        "rev": "6f20c0bc8f80d902849d3fc9367f3671f2ba95de",
         "shallow": true,
         "type": "git",
         "url": "ssh://git@github.com/s1n7ax/nix-secrets.git"
@@ -412,6 +446,25 @@
       "original": {
         "type": "git",
         "url": "https://spectrum-os.org/git/spectrum"
+      }
+    },
+    "sprintmind": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_5",
+        "nixpkgs-claude": "nixpkgs-claude"
+      },
+      "locked": {
+        "lastModified": 1798812007,
+        "narHash": "sha256-wQHrYxIywfRJLpDtF4SBFHEprDuX+CpS7mfT8FnV9CA=",
+        "owner": "s1n7ax",
+        "repo": "sprintmind",
+        "rev": "14b033ed0a9b72b118041015cb5a40213a7b97e5",
+        "type": "github"
+      },
+      "original": {
+        "owner": "s1n7ax",
+        "repo": "sprintmind",
+        "type": "github"
       }
     },
     "systems": {
