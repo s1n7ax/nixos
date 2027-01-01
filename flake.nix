@@ -248,6 +248,10 @@
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Sprintmind's VM for the homelab; see
+    # system/nixos/self-hosted-services/sprintmind.nix. No nixpkgs follows: the
+    # VM is tested with its own.
+    sprintmind.url = "github:s1n7ax/sprintmind";
     secrets = {
       url = "git+ssh://git@github.com/s1n7ax/nix-secrets.git?ref=main&shallow=1";
       flake = false;
