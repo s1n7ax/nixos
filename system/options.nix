@@ -197,15 +197,15 @@ with lib;
       };
 
       top-bar = {
-        enable = mkEnableOption "the top bar (Waybar) on every monitor: workspaces, the time, Bluetooth, Wi-Fi and volume, plus the Tailscale item with `features.desktop.remote-agent`";
+        enable = mkEnableOption "the top bar (Waybar) on every monitor: workspaces, the time, Bluetooth, Wi-Fi and volume, plus the Tailscale item with `features.desktop.sprintmind`";
       };
 
-      remote-agent = {
-        enable = mkEnableOption "the remote-agent app: a Chrome app window for the remote-agent board that reaches the tailnet through a user-level, userspace tailscaled; nothing else on the machine reaches the tailnet (doc/adr/0003)";
+      sprintmind = {
+        enable = mkEnableOption "the Sprintmind app: a Chrome app window for the Sprintmind board that reaches the tailnet through a user-level, userspace tailscaled; nothing else on the machine reaches the tailnet (doc/adr/0003)";
         url = mkOption {
           type = types.str;
-          default = "https://remote-agent.tail73fb28.ts.net";
-          description = "Address of the remote-agent board the app opens.";
+          default = "https://sprintmind.tail73fb28.ts.net";
+          description = "Address of the Sprintmind board the app opens.";
         };
         hostname = mkOption {
           type = types.str;

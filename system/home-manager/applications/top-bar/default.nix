@@ -8,21 +8,21 @@
 # The top bar: Waybar along the top of every monitor, started with the
 # graphical session. Left: the Hyprland workspaces as circles (filled = the
 # one shown; click to switch). Middle: the time (hover for the date). Right:
-# the Tailscale item of the remote-agent app (with
-# features.desktop.remote-agent), Bluetooth and Wi-Fi (click for a rofi menu)
+# the Tailscale item of the Sprintmind app (with
+# features.desktop.sprintmind), Bluetooth and Wi-Fi (click for a rofi menu)
 # and the volume (scroll to change, click to mute, right-click for wiremix).
 #
 # Journal: `journalctl --user -u waybar`.
 let
   cfg = config.features.desktop.top-bar;
-  remoteAgent = config.features.desktop.remote-agent;
+  sprintmindCfg = config.features.desktop.sprintmind;
 
   menus = pkgs.callPackage ./package.nix {
     rofi = config.programs.rofi.finalPackage;
   };
 
-  remote-agent = pkgs.callPackage ../remote-agent/package.nix {
-    inherit (remoteAgent) url hostname proxyPort;
+  sprintmind = pkgs.callPackage ../sprintmind/package.nix {
+    inherit (sprintmindCfg) url hostname proxyPort;
   };
 
   wpctl = "${pkgs.wireplumber}/bin/wpctl";
@@ -56,7 +56,7 @@ in
 
         modules-left = [ "hyprland/workspaces" ];
         modules-center = [ "clock" ];
-        modules-right = lib.optional remoteAgent.enable "custom/tailscale" ++ [
+        modules-right = lib.optional sprintmindCfg.enable "custom/tailscale" ++ [
           "bluetooth"
           "network"
           "wireplumber"
@@ -79,13 +79,13 @@ in
         };
 
         "custom/tailscale" = {
-          exec = "${remote-agent}/bin/remote-agent bar";
+          exec = "${sprintmind}/bin/sprintmind bar";
           return-type = "json";
           interval = 5;
-          # remote-agent signals the bar (SIGRTMIN+8, package.nix's
+          # sprintmind signals the bar (SIGRTMIN+8, package.nix's
           # barSignal) on every state change it makes.
           signal = 8;
-          on-click = "${remote-agent}/bin/remote-agent click";
+          on-click = "${sprintmind}/bin/sprintmind click";
         };
 
         bluetooth = {

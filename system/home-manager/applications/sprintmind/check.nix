@@ -1,5 +1,5 @@
 /**
-  Flake check: runs remote-agent (writeShellApplication shellchecks it)
+  Flake check: runs sprintmind (writeShellApplication shellchecks it)
   against a fake tailscale, Chrome, notify-send and xdg-open (see test.sh).
 */
 {
@@ -56,7 +56,7 @@ let
     echo "$1" >"$FAKE_DIR/opened"
   '';
 in
-runCommand "remote-agent-check"
+runCommand "sprintmind-check"
   {
     nativeBuildInputs = [
       (callPackage ./package.nix {
@@ -66,7 +66,7 @@ runCommand "remote-agent-check"
           libnotify
           xdg-utils
           ;
-        url = "https://remote-agent.example.ts.net";
+        url = "https://sprintmind.example.ts.net";
         hostname = "desktop";
         proxyPort = 1055;
         connectTimeout = 2;
