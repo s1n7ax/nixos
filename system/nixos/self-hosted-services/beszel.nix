@@ -14,8 +14,9 @@
 # Anyone there can look, without a login, and nobody can change anything: the
 # hub listens on loopback, and Caddy passes reads only (beszel/Caddyfile).
 #
-# Needs `beszel/token` in nix-secrets: any random text of at most 64
-# characters, e.g. `openssl rand -hex 32`. It pairs the agent with the hub.
+# Needs `beszel/token` in nix-secrets: random text of 9 to 64
+# characters, e.g. `openssl rand -hex 32`. It pairs the agent with the hub, and
+# a shorter one keeps the hub from starting again.
 #
 # Stopped containers stay listed because of
 # system/home-manager/self-hosted-services/keep-stopped-containers.nix.

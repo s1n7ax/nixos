@@ -132,6 +132,20 @@ config is not declarative here, so connect it once by hand:
 Automations can then speak with `tts.speak`, using the `piper` TTS entity as
 the target.
 
+### Homelab: stats dashboard
+
+`features.homelab.beszel` runs [Beszel](https://beszel.dev): the server's CPU,
+memory, disks and containers, with 30 days of history. It is open to anyone on
+the LAN and the tailnet, and view-only.
+
+- With Tailscale on: <https://homelab.tail73fb28.ts.net>. Install this one from
+  the phone's browser to get a full-screen app.
+- On the LAN: <http://192.168.1.110:8090>.
+
+Before the first rebuild, add `beszel/token` to nix-secrets (any random text of
+at most 64 characters, e.g. `openssl rand -hex 32`) and run
+`nix flake update secrets`. The build fails without it.
+
 ### Dev VM: text-to-speech through the host
 
 The dev VM has no sound card. `features.readAloud` is enabled in

@@ -1,6 +1,8 @@
 """The stats dashboard end to end: what a visitor sees, and that they can only look.
 
 usage: test.py <Caddyfile serving :8090>
+
+With KEEP_RUNNING set, the dashboard stays up afterwards, to look at it on :8090.
 """
 
 import http.server
