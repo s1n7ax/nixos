@@ -1,0 +1,35 @@
+# The stats dashboard is open to the LAN and the tailnet, so it must only ever
+# show. This is the only way to the hub, and it passes what the page needs to
+# read; everything else, such as settings, alerts, API keys, signing in and the
+# admin panel, is refused.
+
+# The page itself.
+@page {
+	method GET HEAD
+	not path /api/* /_/*
+}
+handle @page {
+	reverse_proxy 127.0.0.1:8091
+}
+
+# The stats.
+@read {
+	method GET
+	path /api/realtime /api/beszel/info /api/beszel/first-run /api/collections/users/auth-methods /api/collections/*/records /api/collections/*/records/*
+}
+handle @read {
+	reverse_proxy 127.0.0.1:8091
+}
+
+# Live updates, and the automatic sign-in as the read-only viewer.
+@session {
+	method POST
+	path /api/realtime /api/collections/users/auth-refresh
+}
+handle @session {
+	reverse_proxy 127.0.0.1:8091
+}
+
+handle {
+	respond "The stats dashboard is view-only." 403
+}

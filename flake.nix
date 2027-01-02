@@ -192,6 +192,10 @@
         # fake tailscale and Chrome.
         sprintmind = pkgs.callPackage ./system/home-manager/applications/sprintmind/check.nix { };
 
+        # The stats dashboard: a visitor sees the stats and can change nothing. Runs
+        # the real Beszel and Caddy against a fake Podman.
+        beszel = pkgs.callPackage ./system/nixos/self-hosted-services/beszel/check.nix { };
+
         # The top bar's Bluetooth and Wi-Fi menus; building them shellchecks them.
         top-bar-menus =
           let

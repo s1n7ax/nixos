@@ -7,5 +7,6 @@
     ./homelab-backup.nix
     ./home-assistant-proxy.nix
     ./sprintmind.nix
+    ./beszel.nix
   ];
 }

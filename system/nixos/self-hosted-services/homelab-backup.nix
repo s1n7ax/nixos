@@ -33,7 +33,7 @@ let
   ];
 
   # What each service keeps: its settings and its own database, plus Paperless
-  # documents, Home Assistant history and Frigate events. Media, downloads,
+  # documents, Home Assistant and Beszel history, and Frigate events. Media, downloads,
   # recordings, snapshots, logs, caches, cover art, existing backups and
   # re-downloadable things stay out. `databases` are SQLite files, captured as
   # consistent snapshots; `exclude` entries are globs relative to `path`
@@ -186,6 +186,18 @@ let
       path = "/var/lib/dongle-m-reboot-monitor";
       databases = [ ];
       exclude = [ ];
+    }
+    {
+      enable = hl.beszel.enable;
+      name = "beszel";
+      path = config.services.beszel.hub.dataDir;
+      databases = [ "beszel_data/data.db" ];
+      exclude = [
+        # Request logs.
+        "beszel_data/auxiliary.db*"
+        # A link to a file sops-nix writes.
+        "beszel_data/config.yml"
+      ];
     }
   ];
 
