@@ -62,6 +62,7 @@
       dongle-m-reboot-monitor.enable = true;
       sprintmind.enable = true;
       backup.enable = true;
+      beszel.enable = true;
       pairdrop.enable = false;
       homepage.enable = false;
 

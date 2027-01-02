@@ -115,7 +115,7 @@ Restore onto a running homelab, or onto a new one after its first rebuild
 
    ```shell
    systemctl --user stop 'podman-*.service'
-   sudo systemctl stop adguard.service dongle-m-reboot-monitor.service
+   sudo systemctl stop adguard.service dongle-m-reboot-monitor.service beszel-agent.service beszel-hub.service
    ```
 
 3. Restore it with a sops age key (`~/.config/sops/age/keys.txt`; on a new

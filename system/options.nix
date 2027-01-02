@@ -579,6 +579,10 @@ with lib;
         enable = mkEnableOption "an encrypted backup of the homelab services' settings and data to the homelab's Dropbox App folder, taken before a rebuild when `nixos-rebuild` (homelab-rebuild) asks and you answer yes (doc/homelab-backup.md)";
       };
 
+      beszel = {
+        enable = mkEnableOption "the stats dashboard (Beszel): the server's load, disks and containers with history, open to look at on the LAN and the tailnet";
+      };
+
       entertainment = {
         enable = mkEnableOption "Entertainment services";
 
