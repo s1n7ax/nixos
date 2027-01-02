@@ -22,5 +22,6 @@ with lib;
     ./node-red.nix
     ./paperless.nix
     ./entertainment
+    ./keep-stopped-containers.nix
   ];
 }
