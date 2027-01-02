@@ -142,8 +142,8 @@ the LAN and the tailnet, and view-only.
   the phone's browser to get a full-screen app.
 - On the LAN: <http://192.168.1.110:8090>.
 
-Before the first rebuild, add `beszel/token` to nix-secrets (any random text of
-at most 64 characters, e.g. `openssl rand -hex 32`) and run
+Before the first rebuild, add `beszel/token` to nix-secrets (random text of
+9 to 64 characters, e.g. `openssl rand -hex 32`) and run
 `nix flake update secrets`. The build fails without it.
 
 ### Dev VM: text-to-speech through the host
