@@ -16,6 +16,10 @@ _Avoid_: remote-agent board (its old name), the board site
 The Chrome app window on the desktop that opens the Sprintmind board; the only thing on the desktop that reaches the tailnet.
 _Avoid_: remote-agent app (its old name), Sprintmind launcher, the Chrome app
 
+**Stats dashboard**:
+The Beszel web app on the homelab server that shows the server's load, disks and containers, with history.
+_Avoid_: Homepage (a separate, disabled service), home dashboard (Home Assistant's Frequent card), monitoring
+
 **Top bar**:
 The status bar along the top of every monitor on the desktop.
 _Avoid_: panel, status bar, Waybar
